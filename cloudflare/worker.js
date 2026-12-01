@@ -566,16 +566,33 @@ function authorized(req, env) {
 }
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
+// Find the D1 database whatever its binding was named (DB, meme_hunter, db, ...).
+function withDB(env) {
+  if (env.DB && typeof env.DB.prepare === "function") return env;
+  for (const k of Object.keys(env)) {
+    const v = env[k];
+    if (v && typeof v.prepare === "function" && typeof v.batch === "function") return { ...env, DB: v };
+  }
+  return { ...env, DB: null };
+}
+function setupHelp(env) {
+  const names = Object.keys(env).filter((k) => k !== "DB");
+  return "Setup not finished: no D1 database is connected to this Worker. Go to Workers & Pages → this Worker → Settings → Bindings → Add → D1 database, pick your database, then Deploy. "
+    + (names.length ? `Connections this Worker can see right now: ${names.join(", ")} (none of them is a D1 database).` : "This Worker can't see any bindings at all yet.");
+}
+
 export default {
-  async scheduled(event, env, ctx) {
-    if (!env.DB) return console.log("No D1 binding named DB");
+  async scheduled(event, rawEnv, ctx) {
+    const env = withDB(rawEnv);
+    if (!env.DB) return console.log(setupHelp(rawEnv));
     try { const r = await runCycle(env); console.log(JSON.stringify(r)); }
     catch (e) { console.log("cycle failed:", e.stack || e); }
   },
-  async fetch(req, env) {
+  async fetch(req, rawEnv) {
+    const env = withDB(rawEnv);
     const u = new URL(req.url);
     if (u.pathname === "/" || u.pathname === "/index.html") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
-    if (!env.DB) return J({ error: "Setup not finished: bind a D1 database to this Worker with the variable name DB (Settings → Bindings)." }, 500);
+    if (!env.DB) return J({ error: setupHelp(rawEnv) }, 500);
     if (!authorized(req, env)) return J({ error: "Wrong or missing access key" }, 401);
     try {
       if (u.pathname === "/api/state") return J(await stateJson(env));
