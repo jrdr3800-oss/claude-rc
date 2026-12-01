@@ -1,0 +1,12 @@
+# Only needed for local testing or Git-based deploys. Phone setup just pastes worker.js in the dashboard.
+name = "meme-hunter"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meme_hunter"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

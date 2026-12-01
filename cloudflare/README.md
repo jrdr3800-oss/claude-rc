@@ -1,0 +1,62 @@
+# 🧠 Meme Hunter — Cloudflare edition (set up from your phone)
+
+One file, `worker.js`, holds the whole bot plus its phone dashboard. Cloudflare runs it **every minute,
+24/7**, even with your phone off. Trades, the Token Graveyard and stats are saved in a free Cloudflare
+**D1** database. **Paper money only.**
+
+## Setup (about 10 minutes at dash.cloudflare.com)
+
+Cloudflare sometimes renames menu items. If a name below doesn't match exactly, look for the closest one.
+
+**1 · Create the Worker**
+- **Workers & Pages** → **Create** → **Create Worker** (start from "Hello World") → name it `meme-hunter` → **Deploy**.
+- Tap **Edit code**, delete everything, paste **all** of `worker.js` → **Deploy**.
+
+**2 · Create the database**
+- **Storage & Databases** → **D1 SQL Database** → **Create** → name it `meme_hunter`.
+
+**3 · Connect the database to the Worker**
+- Open your Worker → **Settings** → **Bindings** → **Add** → **D1 database**.
+- Variable name: **`DB`** (exactly, in capitals) → pick `meme_hunter` → **Save/Deploy**.
+
+**4 · Make it run every minute**
+- Worker → **Settings** → **Triggers** → **Cron Triggers** → **Add** → `* * * * *` → **Save**.
+
+**5 · Lock your dashboard (recommended)**
+- Worker → **Settings** → **Variables and Secrets** → **Add** → type **Secret**, name **`ACCESS_KEY`**,
+  value = any password you make up → **Deploy**.
+
+**6 · Open it on your phone**
+- Go to `https://meme-hunter.<your-subdomain>.workers.dev/?key=YOUR_ACCESS_KEY`
+  (the URL is shown on the Worker's page). The key is remembered after the first visit.
+- Safari: **Share → Add to Home Screen**. Chrome: **⋮ → Add to Home screen**. Now it opens like an app.
+- Tap **▶ Scan now** to run the first scan right away.
+
+## Optional settings (Variables and Secrets)
+
+| Name | What it does |
+|---|---|
+| `SOLANA_RPC_URL` | A faster Solana connection, e.g. a free Helius URL. **Add it as a Secret**, because it contains your key. |
+| `SETTINGS` | JSON overrides, e.g. `{"risk":{"maxTradeUsd":20},"engine":{"minScore":70}}` |
+
+All the defaults are at the top of `worker.js` (`DEFAULTS`).
+
+## Good to know
+
+- **Free plan limits.** Each run uses at most about 45 outside calls (the free plan allows 50). If the logs
+  (Worker → **Logs**) show "exceeded CPU" errors, the $5/month Workers Paid plan fixes that.
+- **Each run is a snapshot taken once a minute.** A bot running nonstop on a server would react faster,
+  within seconds instead of a minute. For paper-testing strategies, once a minute is fine.
+- **Kill switch** on the dashboard stops new buys (open trades are still managed). **Reset paper account**
+  wipes trades and starts over at $1,000.
+- **Adding a strategy** (for example from a video): add an entry to the `STRATEGIES` list in `worker.js`,
+  paste the file again, and deploy. Its results then show up separately under **Stats → By strategy**.
+
+## Local testing (developers)
+
+```bash
+npm install
+python3 test/mock_apis.py 9911 &          # fake DEX Screener/Jupiter/RPC built on the Python simulator
+cp .dev.vars.test .dev.vars && npx wrangler dev --port 8799 --test-scheduled
+curl -X POST "http://127.0.0.1:8799/api/run?key=testkey"
+```
