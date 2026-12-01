@@ -100,21 +100,31 @@ const ok = (name, cond, extra = '') => { results.push([cond ? 'PASS' : 'FAIL', n
 
   // ---------- INTEL
   await p.locator('#tabs a[data-tab=intel]').click(); await wait(1200);
-  ok('intel: analysis cards', (await p.locator('#view .card').count()) >= 9);
+  ok('intel: analysis cards', (await p.locator('#view .card').count()) >= 10);
+  ok('intel: entry filters card', (await p.locator('text=Entry filters').count()) === 1);
   await noHScroll('intel'); await shot('5_intel');
   if (await p.locator('.tkl').count()) { await p.locator('.tkl').first().click(); await wait(1200); ok('intel: row opens token', await p.locator('#sheet.open').count() === 1); await p.locator('#sheetBack').click(); await wait(600); }
 
   // ---------- VAULT
   await p.locator('#tabs a[data-tab=vault]').click(); await wait(1500);
   const st = (await api('/api/state')).stats;
-  ok('vault: net P&L matches stored stats', (await p.locator('#view .equity').first().innerText()).replace(/[^\d.-]/g, '') === Math.abs(st.net).toFixed(2).replace(/^/, st.net < 0 ? '-' : ''), await p.locator('#view .equity').first().innerText() + ' vs ' + st.net);
-  ok('vault: equity curve drawn', await p.evaluate(() => { const c = document.getElementById('eqCurve'); return !!(c && c._cfg && c._cfg.line.length >= 2); }));
+  if (!st.trades) ok('vault: empty state with no closed trades', (await p.locator('text=No closed trades yet').count()) === 1);
+  else ok('vault: net P&L matches stored stats', (await p.locator('#view .equity').first().innerText()).replace(/[^\d.-]/g, '') === Math.abs(st.net).toFixed(2).replace(/^/, st.net < 0 ? '-' : ''), await p.locator('#view .equity').first().innerText() + ' vs ' + st.net);
+  if (st.trades) ok('vault: equity curve drawn', await p.evaluate(() => { const c = document.getElementById('eqCurve'); return !!(c && c._cfg && c._cfg.line.length >= 2); }));
+  const sm = (await api('/api/state')).strategyModes;
+  ok('vault: strategy status lists every strategy', (await p.locator('#stratModes .row').count()) === sm.length, sm.map((x) => x.name + ':' + x.mode).join(', '));
+  ok('vault: strategy modes match the bot', (await p.locator('#stratModes .tag:text-is("TESTING")').count()) === sm.filter((x) => x.mode === 'testing').length);
+  ok('vault: score check card', (await p.locator('#calib .tk-row').count()) === 5);
   await noHScroll('vault'); await shot('6_vault');
+  await p.locator('#stratModes').scrollIntoViewIfNeeded(); await shot('6b_vault_strategies');
   if (await p.locator('#moreHist').count()) { const n0 = await p.locator('#view .tr').count(); await p.locator('#moreHist').click(); await wait(400); ok('vault: show more', (await p.locator('#view .tr').count()) > n0); }
-  await p.locator('#view .tr').first().click(); await wait(1200); ok('vault: trade row opens token', await p.locator('#sheet.open').count() === 1); await p.locator('#sheetBack').click(); await wait(600);
+  if (st.trades) { await p.locator('#view .tr').first().click(); await wait(1200); ok('vault: trade row opens token', await p.locator('#sheet.open').count() === 1); await p.locator('#sheetBack').click(); await wait(600); }
 
   // ---------- COMMAND controls
   await p.locator('#tabs a[data-tab=command]').click(); await wait(800);
+  ok('command: extra brakes card', (await p.locator('#brakesCard .brake-row').count()) === 2);
+  await p.locator('#alertTestBtn').click(); await wait(1500);
+  ok('command: send test alert', /Test alert sent|Alerts are off/.test(await p.locator('#toast').innerText()), await p.locator('#toast').innerText());
   await p.locator('#scanBtn').click(); await wait(2500);
   ok('command: scan now', /Scan complete|already running/.test(await p.locator('#toast').innerText()), await p.locator('#toast').innerText());
   await p.locator('#killBtn').click(); await wait(1500);

@@ -26,6 +26,10 @@ const DEFAULTS = {
     startingCapital: 1000, maxTradeUsd: 50, maxTradePctCapital: 0.05, maxOpenPositions: 5,
     maxDailyLossUsd: 100, maxConsecutiveLosses: 5, maxDrawdownPct: 0.25, minLiquidityUsd: 25000,
     maxPositionPctOfLiquidity: 0.01, maxRoundTripCostPct: 6, minRewardToRisk: 1.5,
+    // extra brakes (ideas from Oshi): rolling losses that a UTC-midnight reset can't dodge, per-strategy cool-downs,
+    // and hours of the day that have lost money in the bot's OWN record
+    maxLoss24hUsd: 150, maxWeeklyLossUsd: 300, strategyLossStreak: 4, strategyCooldownMin: 120,
+    badHourMinTrades: 8, badHourMaxWinRate: 0.3, badHourLookbackDays: 14, // old trades age out, so a blocked hour can unblock
   },
   safety: {
     requireMintRevoked: true, requireFreezeRevoked: true, maxTop10Pct: 35, maxSingleHolderPct: 10,
@@ -41,9 +45,16 @@ const DEFAULTS = {
     maxSecurityChecksPerRun: 5, maxEntryQuotesPerRun: 4, subrequestBudget: 45, slippageBps: 300,
     historyPoints: 60, maxTrackedTokens: 80, decisionsKeepDays: 14, eventsKeep: 300,
     discoverEveryMin: 5, lockSeconds: 55, d1DailyWriteLimit: 100000, exitQuoteStaleMin: 5, jupiterMinGapMs: null,
+    // chop filter: skip a chart whose last N one-minute moves flip direction this many times
+    chopWindow: 12, chopMaxFlips: 7,
+    // a buy signal must still be there on this many scans in a row (no buying one-candle fake pumps)
+    confirmScans: 2, confirmMinGapSec: 40,
+    // strategy test mode: a losing strategy is benched to test trades (no account money) and has to earn its way back
+    benchAfterTrades: 20, benchMaxWinRate: 0.45, promoteAfterTrades: 15, promoteMinProfitFactor: 1.2, maxTestOpen: 3,
+    testStrategies: [], // strategy names that start in test mode (new strategies from videos go here, or use test: true)
   },
 };
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const DEX = (env) => env.DEXSCREENER_BASE || "https://api.dexscreener.com";
 // lite-api.jup.ag (keyless) was retired by Jupiter; api.jup.ag takes an optional free key from portal.jup.ag.
@@ -253,6 +264,14 @@ function structure(prices) {
   o.higherLows = seg.length >= 9 && lows[0] < lows[1] && lows[1] < lows[2];
   return o;
 }
+// Chop: how many times the last `win` price moves changed direction (flat moves are ignored).
+function chopOf(prices, win) {
+  const seg = prices.slice(-(win + 1)), signs = [];
+  for (let i = 1; i < seg.length; i++) { const d = seg[i] - seg[i - 1]; if (d) signs.push(Math.sign(d)); }
+  let flips = 0;
+  for (let i = 1; i < signs.length; i++) if (signs[i] !== signs[i - 1]) flips++;
+  return { flips, moves: seg.length - 1, known: seg.length - 1 >= win };
+}
 const liqTrend = (h) => (h.length > 1 && h[0].liq ? (h.at(-1).liq / h[0].liq - 1) * 100 : 0);
 function regimeOf(solChangeH1, snaps) {
   const breadth = snaps.filter((s) => s.change.h1 > 0).length / Math.max(snaps.length, 1);
@@ -324,8 +343,11 @@ function scoreOf(s, sec, f, st, lt, regime, rtCost, conf) {
 function haltReason(st, cfg) {
   if (st.killed) return "kill switch engaged";
   if (-st.realizedToday >= cfg.maxDailyLossUsd) return "max daily loss reached";
+  if (st.brakes && st.brakes.loss24h >= cfg.maxLoss24hUsd) return `lost $${st.brakes.loss24h.toFixed(0)} in the last 24h (limit $${cfg.maxLoss24hUsd})`;
+  if (st.brakes && st.brakes.lossWeek >= cfg.maxWeeklyLossUsd) return `lost $${st.brakes.lossWeek.toFixed(0)} in the last 7 days (limit $${cfg.maxWeeklyLossUsd})`;
   if (st.consecLosses >= cfg.maxConsecutiveLosses) return `${st.consecLosses} consecutive losses`;
   if (st.peak && 1 - st.equity / st.peak >= cfg.maxDrawdownPct) return "max drawdown reached";
+  if (st.brakes && st.brakes.badHourNow) return `${st.brakes.badHourNow} UTC has lost money in this bot's own record`;
   return "";
 }
 function approve(st, open, s, regime, sig, cfg) {
@@ -366,6 +388,98 @@ function exitDecision(p, s, f, sellOk, now, cfg) {
   if ((now - p.opened_at) / 60000 >= cfg.maxHoldMin) return [1, "max hold time"];
   if ((now - (p.last_mom || p.opened_at)) / 60000 >= cfg.staleMomentumMin && gain < 5) return [1, "momentum went stale"];
   return null;
+}
+
+// ------------------------------------------------------------------ brakes, strategy test mode, calibration
+// rows: closed trades, newest first ({strategy, shadow, net_pnl, opened_at, closed_at}). Test trades (shadow=1) never
+// count toward the account's brakes; they only decide whether a benched strategy has earned its way back.
+const isWin = (r) => r.net_pnl > 0;
+function brakesOf(rows, now, cfg) {
+  const live = rows.filter((r) => !r.shadow);
+  const lossIn = (ms) => Math.max(0, -live.filter((r) => now - r.closed_at <= ms).reduce((a, r) => a + r.net_pnl, 0));
+  const cooled = {};
+  for (const name of new Set(live.map((r) => r.strategy))) {
+    const mine = live.filter((r) => r.strategy === name);
+    let streak = 0;
+    while (streak < mine.length && !isWin(mine[streak])) streak++;
+    const until = mine.length ? mine[0].closed_at + cfg.strategyCooldownMin * 60000 : 0;
+    if (streak >= cfg.strategyLossStreak && until > now) cooled[name] = { streak, until };
+  }
+  const byHour = {};
+  for (const r of live) if (now - r.closed_at <= cfg.badHourLookbackDays * 86400000) { const h = new Date(r.opened_at).getUTCHours(); (byHour[h] ||= []).push(r); }
+  const badHours = Object.entries(byHour).filter(([, v]) => v.length >= cfg.badHourMinTrades
+    && v.filter(isWin).length / v.length <= cfg.badHourMaxWinRate && v.reduce((a, r) => a + r.net_pnl, 0) < 0)
+    .map(([h, v]) => ({ hour: +h, trades: v.length, winRate: +(v.filter(isWin).length / v.length).toFixed(2), net: +v.reduce((a, r) => a + r.net_pnl, 0).toFixed(2) }));
+  const hourNow = new Date(now).getUTCHours();
+  return { loss24h: +lossIn(86400000).toFixed(2), lossWeek: +lossIn(7 * 86400000).toFixed(2), cooled, badHours,
+    badHourNow: badHours.some((b) => b.hour === hourNow) ? `${String(hourNow).padStart(2, "0")}:00` : "" };
+}
+const pf = (v) => { const w = v.filter(isWin).reduce((a, r) => a + r.net_pnl, 0), l = -v.filter((r) => !isWin(r)).reduce((a, r) => a + r.net_pnl, 0); return l ? w / l : w > 0 ? Infinity : 0; };
+// LIVE strategies trade the paper account. TESTING strategies only make test trades until their own record earns promotion.
+// Only trades since the last switch count, so a strategy can't flip back and forth on the same results.
+function strategyModes(prev, rows, now, eng, events) {
+  const out = {};
+  for (const x of STRATEGIES) {
+    const cur = prev?.[x.name] || { mode: x.test || eng.testStrategies.includes(x.name) ? "testing" : "live", since: 0,
+      why: x.test || eng.testStrategies.includes(x.name) ? "new strategy: has to prove itself in test trades first" : "" };
+    const since = rows.filter((r) => r.strategy === x.name && r.closed_at > cur.since);
+    if (cur.mode === "live") {
+      const v = since.filter((r) => !r.shadow).slice(0, eng.benchAfterTrades);
+      const wr = v.length ? v.filter(isWin).length / v.length : 1, net = v.reduce((a, r) => a + r.net_pnl, 0);
+      if (v.length >= eng.benchAfterTrades && wr < eng.benchMaxWinRate && net < 0) {
+        out[x.name] = { mode: "testing", since: now, why: `benched: last ${v.length} trades won ${(wr * 100).toFixed(0)}% and lost $${(-net).toFixed(2)}` };
+        events.push(`🪑 ${x.name} benched to test mode (${out[x.name].why.slice(9)})`);
+        continue;
+      }
+    } else {
+      const v = since.filter((r) => r.shadow).slice(0, eng.promoteAfterTrades);
+      const net = v.reduce((a, r) => a + r.net_pnl, 0), f = pf(v);
+      if (v.length >= eng.promoteAfterTrades && net > 0 && f >= eng.promoteMinProfitFactor) {
+        out[x.name] = { mode: "live", since: now, why: `promoted: last ${v.length} test trades made $${net.toFixed(2)} (profit factor ${Number.isFinite(f) ? f.toFixed(2) : "∞"})` };
+        events.push(`🎖️ ${x.name} promoted back to live (${out[x.name].why.slice(10)})`);
+        continue;
+      }
+    }
+    out[x.name] = cur;
+  }
+  return out;
+}
+// Does a higher score actually win more? Groups the account's closed trades by the score they were bought at.
+const SCORE_BUCKETS = [[0, 70], [70, 75], [75, 80], [80, 85], [85, 101]];
+function calibrationOf(live) {
+  const buckets = SCORE_BUCKETS.map(([lo, hi]) => {
+    const v = live.filter((r) => r.score >= lo && r.score < hi);
+    return { label: lo ? (hi > 100 ? `${lo}+` : `${lo}–${hi}`) : `under ${hi}`, trades: v.length,
+      winRate: v.length ? +(v.filter(isWin).length / v.length).toFixed(3) : null, avg: v.length ? +(v.reduce((a, r) => a + r.net_pnl, 0) / v.length).toFixed(2) : null };
+  });
+  const used = buckets.filter((b) => b.trades >= 5);
+  let verdict = "unknown", note = `Needs at least 20 trades spread over two score ranges (has ${live.length}).`;
+  if (live.length >= 20 && used.length >= 2) {
+    const lo = used[0], hi = used.at(-1);
+    verdict = hi.avg > lo.avg && hi.winRate >= lo.winRate ? "working" : hi.avg > lo.avg || hi.winRate > lo.winRate ? "mixed" : "broken";
+    note = { working: `Higher scores are winning more (${hi.label}: ${(hi.winRate * 100).toFixed(0)}% win vs ${lo.label}: ${(lo.winRate * 100).toFixed(0)}%).`,
+      mixed: "Higher scores are only partly better. Keep watching before trusting the score.",
+      broken: `Higher scores are NOT winning more (${hi.label} averages $${hi.avg} vs $${lo.avg} for ${lo.label}). The score needs re-tuning.` }[verdict];
+  }
+  return { buckets, verdict, note };
+}
+
+// ------------------------------------------------------------------ alerts (optional Discord webhook; Discord's app gives phone notifications)
+const ALERT_RE = /^(🟢|✅|🔴|🧪|🎖️|🪑|⛔|▶️ entries)/u;
+async function sendAlert(env, lines, health) {
+  if (!env.DISCORD_WEBHOOK_URL || !lines.length) return null;
+  const h = (health.alerts ||= {});
+  h.calls = (h.calls || 0) + 1;
+  try {
+    const r = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "Meme Hunter (paper)", content: lines.join("\n").slice(0, 1900) }) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    h.ok = Date.now(); h.fails = 0;
+    return true;
+  } catch (e) {
+    h.err = Date.now(); h.fails = (h.fails || 0) + 1; h.msg = String(e.message || e).slice(0, 200);
+    return false;
+  }
 }
 
 // ------------------------------------------------------------------ database
@@ -421,6 +535,12 @@ async function ensureSchema(db) {
     ]);
     notes.push("🎨 Dashboard upgrade (schema v3)");
   }
+  if (v < 4) {
+    try { await db.prepare("ALTER TABLE positions ADD COLUMN shadow INTEGER DEFAULT 0").run(); }
+    catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
+    await db.prepare("CREATE INDEX IF NOT EXISTS positions_closed ON positions(closed_at)").run();
+    notes.push("🧠 Added Oshi ideas: chop filter, signal confirmation, strategy test mode, extra brakes, score check, alerts (schema v4)");
+  }
   await db.batch([putKv(db, "schema", SCHEMA_VERSION), ...notes.map((n) => db.prepare("INSERT INTO events (ts, text) VALUES (?, ?)").bind(Date.now(), n))]);
 }
 async function loadKv(db) {
@@ -461,7 +581,9 @@ async function cycleBody(env, db, s, now) {
   let realizedToday = S.day === day ? S.realizedToday ?? 0 : 0, consec = S.consecLosses ?? 0;
   const d1 = S.d1?.day === day ? S.d1 : { day, written: 0, read: 0 };
 
-  const open = (await db.prepare("SELECT * FROM positions WHERE closed_at IS NULL").all()).results;
+  // account positions first, so they get sell quotes before test trades if the request budget runs short
+  const open = (await db.prepare("SELECT * FROM positions WHERE closed_at IS NULL ORDER BY shadow, id").all()).results;
+  const recentClosed = (await db.prepare("SELECT strategy, shadow, net_pnl, opened_at, closed_at, score FROM positions WHERE closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 300").all()).results;
 
   // discovery + watchlist. DEX Screener rate-limits by IP and Cloudflare Workers share IPs, so:
   // new-token feeds are read every few minutes (prices still every run), and a 429 pauses DEX Screener for a while.
@@ -520,39 +642,51 @@ async function cycleBody(env, db, s, now) {
       const full = frac >= 0.999, sold = full ? p.tokens : p.tokens * frac;
       const proceeds = q.ok ? q.usd * (sold / p.tokens) : 0; // smaller partial sells have less impact: conservative
       const fee = s.engine.networkFeeUsd;
-      p.realized += proceeds; p.fees += fee; cash += proceeds - fee;
+      const tag = p.shadow ? "TEST " : "";
+      p.realized += proceeds; p.fees += fee;
+      if (!p.shadow) cash += proceeds - fee; // test trades never touch the account
       if (q.ok) p.exit_value = q.usd * ((p.tokens - sold) / p.tokens);
       p.tokens -= sold;
       writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES (?, ?, 'sell', ?, ?, ?, ?, ?)").bind(p.id, now, proceeds, sn.price, q.impact, fee, reason));
       if (full || p.tokens <= 0) {
         const pnl = p.realized - p.cost_usd - p.fees;
-        realizedToday += pnl; consec = pnl <= 0 ? consec + 1 : 0;
+        if (!p.shadow) { realizedToday += pnl; consec = pnl <= 0 ? consec + 1 : 0; }
         writes.push(db.prepare("UPDATE positions SET closed_at=?, tokens=0, realized=?, fees=?, net_pnl=?, exit_reason=?, peak=?, trough=?, last_price=?, exit_value=0, exit_value_ts=? WHERE id=?")
           .bind(now, p.realized, p.fees, pnl, reason, p.peak, p.trough, sn.price, now, p.id));
         p.closed = true;
-        ev(`${pnl > 0 ? "✅" : "🔴"} CLOSE ${p.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)} — ${reason}`);
+        recentClosed.unshift({ strategy: p.strategy, shadow: p.shadow, net_pnl: pnl, opened_at: p.opened_at, closed_at: now, score: p.score });
+        ev(`${p.shadow ? "🧪 TEST" : pnl > 0 ? "✅" : "🔴"} CLOSE ${p.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)} — ${reason}`);
         if (reason.startsWith("EMERGENCY")) writes.push(buryStmt(db, p.token, p.symbol, [reason], now));
         continue;
       }
-      ev(`💰 PARTIAL ${p.symbol} +$${proceeds.toFixed(2)} — ${reason}`);
+      ev(`💰 ${tag}PARTIAL ${p.symbol} +$${proceeds.toFixed(2)} — ${reason}`);
     }
     writes.push(db.prepare("UPDATE positions SET tokens=?, realized=?, fees=?, tp_hits=?, peak=?, trough=?, last_price=?, last_mom=?, exit_value=?, exit_value_ts=? WHERE id=?")
       .bind(p.tokens, p.realized, p.fees, p.tp_hits, p.peak, p.trough, sn.price, p.last_mom, p.exit_value ?? null, p.exit_value_ts ?? null, p.id));
   }
-  const stillOpen = open.filter((p) => !p.closed);
+  const stillOpen = open.filter((p) => !p.closed && !p.shadow);
+  const testOpen = open.filter((p) => !p.closed && p.shadow);
   // value open trades at what they could actually be SOLD for (executable quote), not the chart price
   const equity = cash + stillOpen.reduce((a, p) => a + positionValue(p, now, s).value, 0);
   peak = Math.max(peak, equity);
-  const st = { killed: !!kv.killed, realizedToday, consecLosses: consec, equity, peak, cash };
+  const brakes = brakesOf(recentClosed, now, s.risk);
+  const modes = strategyModes(S.strat, recentClosed, now, s.engine, events);
+  const st = { killed: !!kv.killed, realizedToday, consecLosses: consec, equity, peak, cash, brakes };
   const halt = haltReason(st, s.risk);
   let rejected = 0, signals = 0, unverified = 0;
   const intel = {}; // per-token analysis status for the dashboard
+  // signal confirmation: a signal has to show up again on the next scan (40 s to 4 min later) before anything is bought
+  const pending = {};
+  for (const [t, v] of Object.entries(S.pending || {})) if (now - v.ts <= 4 * 60000) pending[t] = v;
+  const evaluated = new Set();
 
   // --- look for entries
   for (const x of list) intel[x.token] = stillOpen.some((p) => p.token === x.token) ? { st: "held" }
     : x.liq < s.risk.minLiquidityUsd ? { st: "low_liq" } : { st: halt ? "halted" : "pending" };
-  if (halt) ev(`⛔ entries halted: ${halt}`);
-  else {
+  // announce a halt once when it starts (not every minute), and once when it clears
+  if (halt && halt !== S.last?.halt) ev(`⛔ entries halted: ${halt}`);
+  if (!halt && S.last?.halt) ev("▶️ entries allowed again");
+  if (!halt) {
     const cands = list.filter((x) => x.liq >= s.risk.minLiquidityUsd && !stillOpen.some((p) => p.token === x.token));
     const buried = new Set(cands.length ? (await db.prepare(`SELECT token FROM graveyard WHERE token IN (${inList(cands.map((c) => c.token))})`).bind(...cands.map((c) => c.token)).all()).results.map((r) => r.token) : []);
     for (const t of buried) intel[t] = { st: "buried" };
@@ -590,17 +724,27 @@ async function cycleBody(env, db, s, now) {
       if (lt <= -50) { writes.push(buryStmt(db, c.token, c.symbol, [`liquidity pulled (${lt.toFixed(0)}%)`], now)); intel[c.token].st = "buried"; continue; }
       const f = flowOf(c), stc = structure(h.map((x) => x.price));
       const ctx = { s: c, f, st: stc, liqTrend: lt, life: lifecycle(c, f), regime, sec };
-      const hits = STRATEGIES.map((x) => ({ name: x.name, r: x.fn(ctx) })).filter((x) => x.r).sort((a, b) => b.r.conf - a.r.conf);
-      intel[c.token].hits = hits.map((h) => ({ n: h.name, c: +h.r.conf.toFixed(2), r: h.r.reasons }));
-      if (!hits.length) continue;
+      const all = STRATEGIES.map((x) => ({ name: x.name, r: x.fn(ctx) })).filter((x) => x.r);
+      intel[c.token].hits = all.map((h) => ({ n: h.name, c: +h.r.conf.toFixed(2), r: h.r.reasons, m: modes[h.name]?.mode }));
+      // cooled-down strategies sit out; live strategies go before ones in test mode
+      const hits = all.filter((h) => !brakes.cooled[h.name])
+        .sort((a, b) => (modes[a.name]?.mode === "testing") - (modes[b.name]?.mode === "testing") || b.r.conf - a.r.conf);
+      if (!hits.length) { if (all.length) intel[c.token].block = `strategy cooling down after ${brakes.cooled[all[0].name].streak} losses in a row`; continue; }
+      // chop filter: a chart that keeps flipping direction is noise, not a setup
+      const chop = chopOf(h.map((x) => x.price), s.engine.chopWindow);
+      intel[c.token].chop = chop.known ? chop.flips : null;
+      if (chop.known && chop.flips >= s.engine.chopMaxFlips) { intel[c.token].block = `choppy chart: ${chop.flips} direction changes in the last ${chop.moves} minutes`; continue; }
       // preliminary score with a modelled cost, so we only spend real quotes on the best candidates
       const est = scoreOf(c, sec, f, stc, lt, regime, 2, hits[0].r.conf).total;
-      setups.push({ c, sec, f, stc, lt, facts, hit: hits[0], est, life: ctx.life });
+      setups.push({ c, sec, f, stc, lt, facts, hit: hits[0], est, life: ctx.life, test: modes[hits[0].name]?.mode === "testing" });
       intel[c.token].est = est;
     }
-    setups.sort((a, b) => b.est - a.est);
+    // signals waiting for confirmation are re-checked first, then live setups, then test-mode setups
+    setups.sort((a, b) => !!pending[b.c.token] - !!pending[a.c.token] || a.test - b.test || b.est - a.est);
     for (const x of setups.slice(0, s.engine.maxEntryQuotesPerRun)) {
       const { c, facts, hit } = x;
+      if (x.test && (testOpen.length >= s.engine.maxTestOpen || testOpen.some((p) => p.token === c.token))) continue;
+      evaluated.add(c.token);
       const probe = Math.min(s.risk.maxTradeUsd, c.liq * s.risk.maxPositionPctOfLiquidity);
       let bq, sq;
       try {
@@ -611,10 +755,34 @@ async function cycleBody(env, db, s, now) {
       const rtCost = (1 - sq.usd / probe) * 100 + (2 * s.engine.networkFeeUsd / probe) * 100;
       const { total, comp } = scoreOf(c, x.sec, x.f, x.stc, x.lt, regime, rtCost, hit.r.conf);
       comp.roundTripCostPct = Math.round(rtCost * 100) / 100;
-      const outcome = total >= s.engine.minScore ? "signal" : "watch";
-      let detail = { comp, reasons: hit.r.reasons, lifecycle: x.life, price: c.price, liq: c.liq };
-      Object.assign(intel[c.token], { score: total, comp, rt: comp.roundTripCostPct, out: outcome });
+      comp.conf = +hit.r.conf.toFixed(2);
+      let outcome = total >= s.engine.minScore ? "signal" : "watch";
+      let detail = { comp, reasons: hit.r.reasons, lifecycle: x.life, price: c.price, liq: c.liq, ...(x.test ? { test: true } : {}) };
       if (outcome === "signal") {
+        const prev = pending[c.token], gap = prev ? now - prev.ts : Infinity;
+        // a second tap of Scan now seconds later is not a new minute of evidence
+        const minGap = s.engine.confirmMinGapSec * 1000, n = !prev ? 1 : gap < minGap ? prev.n : prev.n + 1;
+        pending[c.token] = { n, ts: !prev || gap >= minGap ? now : prev.ts, strategy: hit.name };
+        if (n < s.engine.confirmScans) { outcome = "confirming"; detail.confirm = `${n}/${s.engine.confirmScans}`; intel[c.token].block = `signal seen ${n}/${s.engine.confirmScans} scans: waiting for it to hold`; }
+      } else delete pending[c.token];
+      Object.assign(intel[c.token], { score: total, comp, rt: comp.roundTripCostPct, out: outcome, ...(x.test ? { test: true } : {}) });
+      if (outcome === "signal" && x.test) {
+        // test trade: same quotes, sizing and exits as a real paper trade, but the account's cash is never touched
+        signals++;
+        const sig = { stop: hit.r.stop, target: hit.r.target, rtCost };
+        const a = approve({ ...st, cash: Infinity, equity: s.risk.startingCapital }, [], c, regime, sig, s.risk);
+        if (!a.ok) { detail.risk = a.why; intel[c.token].risk = a.why; }
+        else {
+          const scale = a.size / probe, tokens = bq.tokens * scale, fee = s.engine.networkFeeUsd, entry = a.size / tokens;
+          writes.push(db.prepare("INSERT INTO positions (token, symbol, strategy, decimals, opened_at, entry_price, tokens, cost_usd, entry_liq, score, components, regime, peak, trough, last_price, fees, last_mom, exit_value, exit_value_ts, shadow) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)")
+            .bind(c.token, c.symbol, hit.name, facts.decimals, now, entry, tokens, a.size, c.liq, total, JSON.stringify(comp), regime, c.price, c.price, c.price, fee, now, sq.usd * scale, now));
+          writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES ((SELECT MAX(id) FROM positions WHERE token = ? AND closed_at IS NULL AND shadow = 1), ?, 'buy', ?, ?, ?, ?, ?)").bind(c.token, now, a.size, entry, bq.impact, fee, hit.name + " (test)"));
+          testOpen.push({ token: c.token });
+          delete pending[c.token];
+          detail.bought = a.size; intel[c.token].out = "test_buy";
+          ev(`🧪 TEST BUY ${c.symbol} $${a.size.toFixed(2)} via ${hit.name} (score ${total}, no account money)`);
+        }
+      } else if (outcome === "signal") {
         signals++;
         const sig = { stop: hit.r.stop, target: hit.r.target, rtCost };
         const a = approve({ ...st, cash }, stillOpen, c, regime, sig, s.risk);
@@ -627,14 +795,18 @@ async function cycleBody(env, db, s, now) {
           // position + fill go into the same atomic batch as the cash update (no half-recorded trades)
           writes.push(db.prepare("INSERT INTO positions (token, symbol, strategy, decimals, opened_at, entry_price, tokens, cost_usd, entry_liq, score, components, regime, peak, trough, last_price, fees, last_mom, exit_value, exit_value_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
             .bind(c.token, c.symbol, hit.name, facts.decimals, now, entry, tokens, a.size, c.liq, total, JSON.stringify(comp), regime, c.price, c.price, c.price, fee, now, sq.usd * scale, now));
-          writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES ((SELECT MAX(id) FROM positions WHERE token = ? AND closed_at IS NULL), ?, 'buy', ?, ?, ?, ?, ?)").bind(c.token, now, a.size, entry, bq.impact, fee, hit.name));
+          writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES ((SELECT MAX(id) FROM positions WHERE token = ? AND closed_at IS NULL AND shadow = 0), ?, 'buy', ?, ?, ?, ?, ?)").bind(c.token, now, a.size, entry, bq.impact, fee, hit.name));
           stillOpen.push({ token: c.token });
+          delete pending[c.token];
           detail.bought = a.size; intel[c.token].out = "bought";
           ev(`🟢 BUY ${c.symbol} $${a.size.toFixed(2)} via ${hit.name} (score ${total}) — ${hit.r.reasons.slice(0, 3).join("; ")}`);
         }
       }
-      writes.push(db.prepare("INSERT INTO decisions (ts, token, symbol, outcome, strategy, score, details) VALUES (?,?,?,?,?,?,?)").bind(now, c.token, c.symbol, detail.bought ? "bought" : outcome, hit.name, total, JSON.stringify(detail)));
+      writes.push(db.prepare("INSERT INTO decisions (ts, token, symbol, outcome, strategy, score, details) VALUES (?,?,?,?,?,?,?)").bind(now, c.token, c.symbol, detail.bought ? (x.test ? "test_buy" : "bought") : outcome, hit.name, total, JSON.stringify(detail)));
     }
+    // a waiting signal survives only while its setup is still there (or it just wasn't reached this run)
+    const inSetups = new Set(setups.map((x) => x.c.token));
+    for (const t of Object.keys(pending)) if (!inSetups.has(t)) delete pending[t];
   }
 
   // housekeeping: keep decisions for analysis (age-based, hourly), cap the activity feed
@@ -647,13 +819,16 @@ async function cycleBody(env, db, s, now) {
   const summary = { ts: now, regime, scanned: list.length, watch: watch.length, rejected, unverified, signals, subrequests: net.used, solPrice, halt };
   const state = {
     cash, peak, day, realizedToday, consecLosses: consec, solHist, last: summary, health, d1, discoverAt, dexBackoffUntil, dexStrikes,
+    strat: modes, pending: halt ? {} : pending,
     watch: watch.filter((t) => !stillOpen.some((p) => p.token === t)).slice(0, s.engine.watchlistSize),
   };
   // everything above is written in ONE batch (a D1 transaction): a failure leaves the account unchanged
   const results = await db.batch([...writes, putKv(db, "state", state)]);
   const w = results.reduce((a, r) => a + (r.meta?.rows_written ?? 0), 0), rd = results.reduce((a, r) => a + (r.meta?.rows_read ?? 0), 0);
   d1.written += w; d1.read += rd; d1.lastRunWritten = w;
-  await putKv(db, "state", state).run(); // record the usage counter (1 extra row)
+  // alerts go out only after the trades are safely saved
+  await sendAlert(env, events.filter((e) => ALERT_RE.test(e)), health);
+  await putKv(db, "state", state).run(); // record the usage counter and alert status (1 extra row)
   return { ...summary, events, d1RowsWrittenThisRun: w };
 }
 
@@ -707,6 +882,7 @@ const SOURCES = {
   jupiter_quote: "Jupiter swap quotes (executable prices)",
   jupiter_price: "Jupiter price (SOL trend)",
   solana_rpc: "Solana RPC (on-chain safety checks)",
+  alerts: "Discord alerts (optional)",
 };
 function plainError(m) {
   if (/HTTP 40[13]/.test(m)) return "refused: needs an API key (or the key is wrong)";
@@ -727,6 +903,7 @@ function healthReport(h, env, now) {
     if (k.startsWith("jupiter") && !env.JUPITER_API_KEY && status !== "ok") note = (note ? note + " · " : "") + "tip: add a free JUPITER_API_KEY";
     if (k === "solana_rpc" && !env.SOLANA_RPC_URL && status !== "ok" && status !== "idle")
       note = "the free public Solana server blocks Cloudflare. Fix: add a free Helius RPC URL as the SOLANA_RPC_URL secret";
+    if (k === "alerts" && !env.DISCORD_WEBHOOK_URL) note = "off: add a DISCORD_WEBHOOK_URL secret to get buy/sell alerts on your phone";
     if (k === "dexscreener" && h.__backoff && now < h.__backoff) note = `${note ? note + " · " : ""}paused until ${new Date(h.__backoff).toISOString().slice(11, 16)} UTC, retrying automatically`;
     return { key: k, label, status, lastOk: x.ok || null, lastErr: x.err || null, fails: x.fails || 0, calls: x.calls || 0, note };
   });
@@ -744,7 +921,7 @@ async function scanJson(env) {
 
 async function tradesJson(env) {
   await ensureSchema(env.DB);
-  const rows = (await env.DB.prepare("SELECT id, token, symbol, strategy, opened_at, closed_at, entry_price, cost_usd, realized, fees, net_pnl, exit_reason, score, regime FROM positions WHERE closed_at IS NOT NULL ORDER BY closed_at LIMIT 1000").all()).results;
+  const rows = (await env.DB.prepare("SELECT id, token, symbol, strategy, opened_at, closed_at, entry_price, cost_usd, realized, fees, net_pnl, exit_reason, score, regime FROM positions WHERE closed_at IS NOT NULL AND shadow = 0 ORDER BY closed_at LIMIT 1000").all()).results;
   return { start: settings(env).risk.startingCapital, trades: rows };
 }
 
@@ -758,7 +935,7 @@ async function tokenJson(env, t) {
     db.prepare("SELECT ts, facts FROM seccache WHERE token = ?").bind(t).first(),
     db.prepare("SELECT * FROM graveyard WHERE token = ?").bind(t).first(),
     db.prepare("SELECT ts, outcome, strategy, score, details FROM decisions WHERE token = ? ORDER BY id DESC LIMIT 20").bind(t).all(),
-    db.prepare("SELECT * FROM positions WHERE token = ? ORDER BY opened_at DESC LIMIT 20").bind(t).all(),
+    db.prepare("SELECT * FROM positions WHERE token = ? AND shadow = 0 ORDER BY opened_at DESC LIMIT 20").bind(t).all(),
     db.prepare("SELECT v FROM kv WHERE k = 'state'").first(),
     db.prepare("SELECT v FROM kv WHERE k = 'killed'").first(),
   ]);
@@ -779,7 +956,10 @@ async function tokenJson(env, t) {
     add(tok.lq >= s.risk.minLiquidityUsd, `Liquidity $${Math.round(tok.lq).toLocaleString()} vs minimum $${s.risk.minLiquidityUsd.toLocaleString()}`);
     add(tok.st === "passed" || tok.st === "held", { passed: "Passed security checks", failed: "Failed security checks", pending: "Security check pending (waiting its turn)", low_liq: "Not security-checked (liquidity too low)", buried: "Rejected", halted: "Not analysed: entries halted", held: "Already held" }[tok.st] || tok.st);
     add(!!tok.hits?.length, tok.hits?.length ? `Strategy match: ${tok.hits.map((h) => h.n).join(", ")}` : "No strategy setup right now");
+    if (tok.chop != null) add(tok.chop < s.engine.chopMaxFlips, `Chart direction changes: ${tok.chop} in ${s.engine.chopWindow} min (limit ${s.engine.chopMaxFlips - 1})`);
     if (tok.score != null) add(tok.score >= s.engine.minScore, `Score ${tok.score} vs minimum ${s.engine.minScore}`);
+    if (tok.block) add(false, tok.block);
+    if (tok.test) add(false, "Its strategy is in test mode: test trades only, no account money");
     if (tok.risk) add(false, `Risk engine: ${tok.risk.join("; ")}`);
   }
   add(!open.length, open.length ? "Already holding this token" : "Not currently held");
@@ -804,7 +984,7 @@ async function closeManually(env, id, frac) {
   const owner = crypto.randomUUID();
   if (!(await acquireLock(db, owner, now, s.engine.lockSeconds * 1000))) return { error: "A scan is running right now. Try again in a few seconds." };
   try {
-    const p = await db.prepare("SELECT * FROM positions WHERE id = ? AND closed_at IS NULL").bind(Number(id)).first();
+    const p = await db.prepare("SELECT * FROM positions WHERE id = ? AND closed_at IS NULL AND shadow = 0").bind(Number(id)).first();
     if (!p) return { error: "That position is not open any more." };
     const kv = await loadKv(db), S = kv.state || {};
     const tok = (kv.scan?.tokens || []).find((x) => x.t === p.token);
@@ -846,14 +1026,18 @@ async function stateJson(env) {
   const [open, closed, recent, grave, events, decisions] = await Promise.all([
     db.prepare("SELECT * FROM positions WHERE closed_at IS NULL ORDER BY opened_at DESC").all(),
     db.prepare("SELECT * FROM positions WHERE closed_at IS NOT NULL ORDER BY closed_at").all(),
-    db.prepare("SELECT id, symbol, token, strategy, opened_at, closed_at, cost_usd, net_pnl, exit_reason FROM positions WHERE closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 40").all(),
+    db.prepare("SELECT id, symbol, token, strategy, opened_at, closed_at, cost_usd, net_pnl, exit_reason FROM positions WHERE closed_at IS NOT NULL AND shadow = 0 ORDER BY closed_at DESC LIMIT 40").all(),
     db.prepare("SELECT * FROM graveyard ORDER BY last_seen DESC LIMIT 60").all(),
     db.prepare("SELECT ts, text FROM events ORDER BY id DESC LIMIT 80").all(),
     db.prepare("SELECT ts, token, symbol, outcome, strategy, score, details FROM decisions ORDER BY id DESC LIMIT 40").all(),
   ]);
   const S = kv.state || {}, now = Date.now();
   const cash = S.cash ?? s.risk.startingCapital;
-  const openRows = open.results.map((p) => {
+  const closedLive = closed.results.filter((r) => !r.shadow), closedTest = closed.results.filter((r) => r.shadow);
+  const testOpen = open.results.filter((p) => p.shadow);
+  const brakes = brakesOf(closed.results.slice().reverse(), now, s.risk);
+  const modes = S.strat || strategyModes(null, [], now, s.engine, []);
+  const openRows = open.results.filter((p) => !p.shadow).map((p) => {
     const v = positionValue(p, now, s);
     return { ...p, value: v.value, chartValue: v.chart, basis: v.basis, gainPct: ((p.realized + v.value) / p.cost_usd - 1) * 100 }; // total return incl. partial sells, at executable value
   });
@@ -871,8 +1055,17 @@ async function stateJson(env) {
     limits: { maxDailyLossUsd: s.risk.maxDailyLossUsd, maxDrawdownPct: s.risk.maxDrawdownPct, maxConsecutiveLosses: s.risk.maxConsecutiveLosses,
       maxOpenPositions: s.risk.maxOpenPositions, minLiquidityUsd: s.risk.minLiquidityUsd, minScore: s.engine.minScore },
     exits: s.exits,
-    stats: stats(closed.results), byStrategy: groupStats(closed.results, (r) => r.strategy),
-    byExit: groupStats(closed.results, (r) => (r.exit_reason || "").split(" (")[0].split(":")[0].replace(/ \+\d+%$/, "")),
+    brakes: { ...brakes, maxLoss24hUsd: s.risk.maxLoss24hUsd, maxWeeklyLossUsd: s.risk.maxWeeklyLossUsd, strategyLossStreak: s.risk.strategyLossStreak, strategyCooldownMin: s.risk.strategyCooldownMin },
+    filters: { chopWindow: s.engine.chopWindow, chopMaxFlips: s.engine.chopMaxFlips, confirmScans: s.engine.confirmScans,
+      waiting: Object.entries(S.pending || {}).map(([token, v]) => ({ token, ...v })) },
+    strategyModes: STRATEGIES.map((x) => ({ name: x.name, ...(modes[x.name] || { mode: "live" }),
+      live: stats(closedLive.filter((r) => r.strategy === x.name)), test: stats(closedTest.filter((r) => r.strategy === x.name)),
+      testOpen: testOpen.filter((p) => p.strategy === x.name).length, cooled: brakes.cooled[x.name] || null })),
+    rules: { benchAfterTrades: s.engine.benchAfterTrades, benchMaxWinRate: s.engine.benchMaxWinRate, promoteAfterTrades: s.engine.promoteAfterTrades, promoteMinProfitFactor: s.engine.promoteMinProfitFactor },
+    calibration: calibrationOf(closedLive),
+    alerts: { configured: !!env.DISCORD_WEBHOOK_URL },
+    stats: stats(closedLive), byStrategy: groupStats(closedLive, (r) => r.strategy),
+    byExit: groupStats(closedLive, (r) => (r.exit_reason || "").split(" (")[0].split(":")[0].replace(/ \+\d+%$/, "")),
     graveyard: grave.results.map((g) => ({ ...g, reasons: JSON.parse(g.reasons) })),
     events: events.results, decisions: decisions.results.map((d) => ({ ...d, details: JSON.parse(d.details) })),
     strategies: STRATEGIES.map((x) => x.name),
@@ -926,6 +1119,11 @@ export default {
       if (u.pathname === "/api/token") return J(await tokenJson(env, u.searchParams.get("t") || ""));
       if (req.method !== "POST") return J({ error: "not found" }, 404);
       if (u.pathname === "/api/run") return J(await runCycle(env));
+      if (u.pathname === "/api/alert-test") {
+        if (!env.DISCORD_WEBHOOK_URL) return J({ error: "Alerts are off. Add a Secret named DISCORD_WEBHOOK_URL (a Discord channel webhook link) in Cloudflare, then Deploy." }, 400);
+        const sent = await sendAlert(env, ["✅ Meme Hunter alerts are working. You'll get a message here for every paper buy, sell and brake."], {});
+        return J(sent ? { ok: true } : { error: "Discord didn't accept the message. Check the webhook link in DISCORD_WEBHOOK_URL." }, sent ? 200 : 502);
+      }
       if (u.pathname === "/api/close") {
         const r = await closeManually(env, u.searchParams.get("id"), u.searchParams.get("frac"));
         return J(r, r.error ? 409 : 200);
@@ -1052,7 +1250,8 @@ code{font-family:var(--fm);font-size:10.5px;color:var(--dim);word-break:break-al
 .chip.on{color:#fff;border-color:var(--violet);background:var(--violet-d);box-shadow:0 0 16px rgba(168,85,247,.3)}
 .tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:3px 7px;border-radius:7px;white-space:nowrap}
 .tag.g{color:var(--neon);background:var(--neon-d)}.tag.r{color:var(--red);background:var(--red-d)}.tag.a{color:var(--amber);background:var(--amber-d)}
-.tag.v{color:#d8b4fe;background:var(--violet-d)}.tag.n{color:var(--mute);background:rgba(255,255,255,.05)}
+.tag.v{color:#d8b4fe;background:var(--violet-d)}
+.brake-row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:7px 0}.brake-row .bar{grid-column:1/-1}.tag.n{color:var(--mute);background:rgba(255,255,255,.05)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--glass2)}
 .seg button{border:0;background:none;padding:7px 12px;font-size:12px;font-weight:600;color:var(--mute);cursor:pointer}
 .seg button.on{background:var(--violet-d);color:#fff}
@@ -1379,10 +1578,12 @@ function renderCommand() {
   h += '<div class="card ' + (riskMax >= 0.8 ? 'r' : '') + '"><div class="ch"><span class="lbl">Daily risk meter</span><span class="tag ' + (riskMax >= 1 ? 'r' : riskMax >= 0.6 ? 'a' : 'g') + '">' + (riskMax >= 1 ? 'LIMIT HIT' : riskMax >= 0.6 ? 'ELEVATED' : 'NORMAL') + '</span></div>';
   meters.forEach(function (m) { var f = Math.min(1, m[2] ? m[1] / m[2] : 0); h += '<div class="meter-row"><span class="sm">' + m[0] + '</span><span class="num sm mute">' + m[3] + '</span><div class="bar"><i class="' + (f >= 1 ? 'r' : f >= 0.6 ? 'a' : 'g') + '" style="width:' + Math.max(2, f * 100) + '%"></i></div></div>'; });
   h += '</div>';
+  h += brakesCard(s);
   h += '<div class="btns" style="margin:14px 0"><button class="btn neon" id="scanBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>SCAN NOW</button>' +
     (s.killed ? '<button class="btn vio" id="resumeBtn">▶ RESUME</button>' : '<button class="btn red" id="killBtn">⛔ KILL SWITCH</button>') + '</div>';
   if (s.killed && s.controlsLocked) h += '<div class="sm warn" style="margin:-4px 2px 10px">Resume needs a password: add an ACCESS_KEY secret in Cloudflare.</div>';
   h += healthCard(s);
+  h += alertsCard(s);
   h += '<div class="card feed"><div class="ch"><span class="lbl">Recent activity</span><span class="xs mute">last scan ' + ago(s.last && s.last.ts) + '</span></div>' +
     (s.events.slice(0, 15).map(function (e) { return '<div class="row"><span class="l sm">' + esc(e.text) + '</span><span class="r xs mute">' + ago(e.ts) + '</span></div>'; }).join('') || '<div class="empty sm">No activity yet.</div>') + '</div>';
   h += '<div class="xs dim" style="text-align:center;margin:18px 0">Paper money only · not financial advice</div></div>';
@@ -1392,6 +1593,32 @@ function renderCommand() {
   $('scanBtn').onclick = scanNow;
   if ($('killBtn')) $('killBtn').onclick = function () { if (confirm('Engage the kill switch? No new trades will open. Open trades keep being managed.')) control('/api/kill', 'Kill switch engaged'); };
   if ($('resumeBtn')) $('resumeBtn').onclick = function () { control('/api/resume', 'Hunting resumed'); };
+  $('alertTestBtn').onclick = function () {
+    var b = $('alertTestBtn'); b.disabled = true;
+    api('/api/alert-test', 'POST').then(function (r) { toast(r.error ? r.error : 'Test alert sent. Check Discord.', !!r.error); })
+      .catch(function (e) { toast(String(e.message || e), true); }).then(function () { b.disabled = false; });
+  };
+}
+function brakesCard(s) {
+  var B = s.brakes, cooled = s.strategyModes.filter(function (x) { return x.cooled; });
+  var rows = [
+    ['Losses, last 24 hours', B.loss24h, B.maxLoss24hUsd],
+    ['Losses, last 7 days', B.lossWeek, B.maxWeeklyLossUsd],
+  ];
+  var hit = rows.some(function (r) { return r[1] >= r[2]; }) || !!B.badHourNow;
+  var h = '<div class="card' + (hit ? ' r' : '') + '" id="brakesCard"><div class="ch"><span class="lbl">Extra brakes</span><span class="tag ' + (hit ? 'r' : cooled.length ? 'a' : 'g') + '">' + (hit ? 'BRAKING' : cooled.length ? 'PARTLY ON' : 'CLEAR') + '</span></div>';
+  h += '<div class="xs mute" style="margin:-4px 0 8px">Rolling limits that a midnight reset can\'t dodge, plus cool-downs learned from the bot\'s own record.</div>';
+  rows.forEach(function (m) { var f = Math.min(1, m[2] ? m[1] / m[2] : 0); h += '<div class="brake-row"><span class="sm">' + m[0] + '</span><span class="num sm mute">' + usd(m[1]) + ' / ' + usd(m[2]) + '</span><div class="bar"><i class="' + (f >= 1 ? 'r' : f >= 0.6 ? 'a' : 'g') + '" style="width:' + Math.max(2, f * 100) + '%"></i></div></div>'; });
+  h += '<div class="row sm"><span class="l">Strategies cooling down<div class="xs mute">' + B.strategyLossStreak + ' losses in a row → ' + B.strategyCooldownMin + ' min break</div></span><span class="r sm ' + (cooled.length ? 'warn' : 'mute') + '">' + (cooled.length ? esc(cooled.map(function (x) { return nice(x.name) + ' until ' + new Date(x.cooled.until).toISOString().slice(11, 16); }).join(', ')) + ' UTC' : 'none') + '</span></div>';
+  h += '<div class="row sm"><span class="l">Losing hours of the day<div class="xs mute">hours with 8+ trades and a bad record in the last 14 days</div></span><span class="r sm ' + (B.badHours.length ? 'warn' : 'mute') + '">' + (B.badHours.length ? B.badHours.map(function (b) { return String(b.hour).padStart(2, '0') + ':00'; }).join(', ') + ' UTC' : 'none found yet') + '</span></div>';
+  return h + '</div>';
+}
+function alertsCard(s) {
+  var on = s.alerts && s.alerts.configured;
+  return '<div class="card"><div class="ch"><span class="lbl">Phone alerts</span><span class="tag ' + (on ? 'g' : 'n') + '">' + (on ? 'ON' : 'OFF') + '</span></div>' +
+    (on ? '<div class="sm mute" style="margin-bottom:10px">Discord messages for every paper buy, sell, brake and strategy change.</div>'
+      : '<div class="sm mute" style="margin-bottom:10px">Get a Discord notification on your phone for every paper buy, sell and brake. In Discord: channel ⚙️ → Integrations → Webhooks → New Webhook → Copy Webhook URL. In Cloudflare, add it as a Secret named <b>DISCORD_WEBHOOK_URL</b> and Deploy.</div>') +
+    '<button class="btn ghost" id="alertTestBtn" style="width:100%">SEND TEST ALERT</button></div>';
 }
 function stat(k, v, s2) { return '<div class="stat"><div class="lbl" style="font-size:10px">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s2 + '</div></div>'; }
 function healthCard(s) {
@@ -1472,6 +1699,10 @@ function tokenCard(t, i) {
   h += '<div class="tk-chips"><span class="tag ' + st[0] + '">' + st[1] + '</span>';
   (t.hits || []).forEach(function (x) { h += '<span class="tag v">' + esc(nice(x.n).toUpperCase()) + '</span>'; });
   if (t.out === 'bought') h += '<span class="tag g">BOUGHT</span>';
+  if (t.out === 'test_buy') h += '<span class="tag v">TEST TRADE</span>';
+  if (t.out === 'confirming') h += '<span class="tag a">CONFIRMING</span>';
+  if (t.block && /^choppy/.test(t.block)) h += '<span class="tag a">CHOPPY</span>';
+  if (t.block && /^strategy cooling/.test(t.block)) h += '<span class="tag a">COOLING DOWN</span>';
   if (t.risk) h += '<span class="tag a">RISK BLOCKED</span>';
   if (t.fails && t.fails.length) h += '<span class="tag r" style="white-space:normal">' + esc(t.fails[0]) + '</span>';
   h += '</div><div class="na-line">◌ Bonding curve % · creator wallet · unique buyers: not tracked yet (Stage 1)</div></article>';
@@ -1561,7 +1792,7 @@ function paintToken(d) {
   // strategies
   h += '<div class="card"><div class="ch"><span class="lbl">Strategy signals</span></div>';
   h += (t.hits && t.hits.length ? t.hits.map(function (x) { return '<div class="check"><div class="ic ok">✓</div><div><div class="t">' + esc(nice(x.n)) + ' <span class="xs mute">confidence ' + Math.round(x.c * 100) + '%</span></div><div class="d">' + x.r.map(esc).join(' · ') + '</div></div></div>'; }).join('') : '<div class="sm mute">No strategy setup in the latest scan.</div>');
-  if (d.decisions.length) h += '<div class="lbl" style="margin:14px 0 4px">Decision history</div>' + d.decisions.slice(0, 8).map(function (x) { return '<div class="row sm"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'signal' ? 'a' : 'n') + '">' + esc(x.outcome.toUpperCase()) + '</span> ' + esc(nice(x.strategy)) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '') + '</div><span class="r"><span class="num">' + x.score + '</span><div class="xs mute">' + ago(x.ts) + '</div></span></div>'; }).join('');
+  if (d.decisions.length) h += '<div class="lbl" style="margin:14px 0 4px">Decision history</div>' + d.decisions.slice(0, 8).map(function (x) { return '<div class="row sm"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'test_buy' ? 'v' : x.outcome === 'signal' || x.outcome === 'confirming' ? 'a' : 'n') + '">' + esc(nice(x.outcome).toUpperCase()) + '</span> ' + esc(nice(x.strategy)) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '') + '</div><span class="r"><span class="num">' + x.score + '</span><div class="xs mute">' + ago(x.ts) + '</div></span></div>'; }).join('');
   h += '</div>';
   // eligibility
   h += '<div class="card ' + (d.eligible ? 'g' : 'r') + '"><div class="ch"><span class="lbl">Paper-trading eligibility</span></div><div class="verdict ' + (d.eligible ? 'up' : 'down') + '">' + (d.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE') + '</div><div class="xs mute" style="margin-bottom:8px">As of the last scan. The bot enters automatically when every check passes. There is no manual buy.</div>' +
@@ -1604,6 +1835,8 @@ function analysis(d) {
   if (t.ch.h1 > 80) flow.push('it is up ' + t.ch.h1.toFixed(0) + '% in an hour, so exhaustion risk is high');
   if (flow.length) out.push('<p>Market: ' + esc(flow.join('; ')) + '.</p>');
   if (t.hits && t.hits.length) out.push('<p><b class="vio">Setup detected:</b> ' + esc(t.hits.map(function (h) { return nice(h.n); }).join(', ')) + '.' + (t.score != null ? ' Scored ' + t.score + ' with a ' + t.rt + '% round-trip cost.' : '') + '</p>');
+  if (t.block) out.push('<p class="warn">On hold: ' + esc(t.block) + '.</p>');
+  if (t.test) out.push('<p class="vio">This setup\'s strategy is in test mode, so it only makes test trades (no account money) until its record earns a promotion.</p>');
   if (t.risk) out.push('<p class="warn">The risk engine blocked the trade: ' + esc(t.risk.join('; ')) + '.</p>');
   out.push('<p class="xs dim">Generated from the bot\'s own checks, not a prediction. Creator and wallet-level analysis isn\'t available yet.</p>');
   return out.join('');
@@ -1730,9 +1963,14 @@ function renderIntel() {
   var sig = T.filter(function (t) { return t.hits && t.hits.length; });
   h += card('Active strategy signals', sig.length ? 'ok' : 'na', 'Tokens that passed security and matched a strategy in the latest scan.',
     sig.map(function (t) { return '<div class="row sm tkl" data-tok="' + attr(t.t) + '" style="cursor:pointer"><span class="l">$' + esc(t.s) + ' <span class="xs vio">' + esc(t.hits.map(function (x) { return nice(x.n); }).join(', ')) + '</span>' + (t.risk ? '<div class="xs warn">risk: ' + esc(t.risk[0]) + '</div>' : '') + '</span><span class="r num">' + (t.score != null ? t.score : '~' + t.est) + '</span></div>'; }).join('') || '<div class="sm mute">No setups right now. The bot waits instead of forcing trades.</div>', 'v');
+  // entry filters (chop + confirmation)
+  var F = s.filters, choppy = T.filter(function (t) { return t.block && /^choppy/.test(t.block); }), waitT = T.filter(function (t) { return t.out === 'confirming'; });
+  h += card('Entry filters', choppy.length || waitT.length ? 'mid' : 'ok', 'Charts that flip direction ' + F.chopMaxFlips + '+ times in ' + F.chopWindow + ' minutes are skipped as chop. A buy signal must show up on ' + F.confirmScans + ' scans in a row before the bot buys.',
+    '<div class="grid2">' + stat('Skipped as choppy', choppy.length, 'latest scan') + stat('Waiting to confirm', waitT.length, 'signals seen once') + '</div>' +
+    choppy.concat(waitT).slice(0, 6).map(function (t) { return '<div class="row sm tkl" data-tok="' + attr(t.t) + '" style="cursor:pointer"><span class="l">$' + esc(t.s) + '<div class="xs mute">' + esc(t.block || '') + '</div></span><span class="r"><span class="tag ' + (t.out === 'confirming' ? 'a' : 'n') + '">' + (t.out === 'confirming' ? 'CONFIRMING' : 'CHOPPY') + '</span></span></div>'; }).join(''));
   // decisions
   h += card('Pass / fail log', 'na', 'The latest decisions and rejections, with the exact reason.',
-    (s.decisions.slice(0, 8).map(function (x) { return '<div class="row sm tkl" data-tok="' + attr(x.token) + '" style="cursor:pointer"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'signal' ? 'a' : 'n') + '">' + esc(x.outcome.toUpperCase()) + '</span> $' + esc(x.symbol) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '<div class="xs mute">' + esc((x.details.reasons || []).slice(0, 2).join('; ')) + '</div>') + '</div><span class="r num">' + x.score + '</span></div>'; }).join('')) +
+    (s.decisions.slice(0, 8).map(function (x) { return '<div class="row sm tkl" data-tok="' + attr(x.token) + '" style="cursor:pointer"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'test_buy' ? 'v' : x.outcome === 'signal' || x.outcome === 'confirming' ? 'a' : 'n') + '">' + esc(nice(x.outcome).toUpperCase()) + '</span> $' + esc(x.symbol) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '<div class="xs mute">' + esc((x.details.reasons || []).slice(0, 2).join('; ')) + '</div>') + '</div><span class="r num">' + x.score + '</span></div>'; }).join('')) +
     (s.graveyard.slice(0, 6).map(function (g) { return '<div class="row sm tkl" data-tok="' + attr(g.token) + '" style="cursor:pointer"><div class="l"><span class="tag r">REJECTED</span> $' + esc(g.symbol) + '<div class="xs down">' + esc(g.reasons.join('; ')) + '</div></div><span class="r xs mute">' + ago(g.last_seen) + '</span></div>'; }).join('')) || '<div class="sm mute">No decisions yet.</div>');
   $('view').innerHTML = h + '</div>';
   document.querySelectorAll('.tkl').forEach(function (el) { el.onclick = function () { openToken(el.dataset.tok); }; });
@@ -1762,12 +2000,37 @@ function renderVault() {
     h += '<div class="card"><div class="ch"><span class="lbl">Trade history</span><span class="xs mute">' + hist.length + ' total</span></div>' + hist.slice(0, UI.hist).map(tradeRow).join('') +
       (hist.length > UI.hist ? '<button class="btn ghost" id="moreHist" style="width:100%;margin-top:10px">SHOW MORE</button>' : '') + '</div>';
   }
+  h += strategyModesCard(s) + calibrationCard(s);
   h += '<div class="card r"><div class="ch"><span class="lbl">Danger zone</span></div><div class="sm mute" style="margin-bottom:10px">Erase all paper trades and start again at ' + usd(s.start) + '. The Graveyard and security cache are kept.</div><button class="btn red" id="resetBtn" style="width:100%"' + (s.controlsLocked ? ' disabled' : '') + '>RESET PAPER ACCOUNT</button>' + (s.controlsLocked ? '<div class="xs warn" style="margin-top:8px">Needs a password: add an ACCESS_KEY secret in Cloudflare.</div>' : '') + '</div>';
   $('view').innerHTML = h + '</div>';
   if ($('eqCurve')) drawEquity($('eqCurve'), false);
   if ($('moreHist')) $('moreHist').onclick = function () { UI.hist += 30; renderVault(); };
   $('resetBtn').onclick = function () { if (confirm('Erase ALL paper trades and start over?')) control('/api/reset', 'Paper account reset'); };
   wireTradeRows();
+}
+
+function strategyModesCard(s) {
+  var R = s.rules;
+  var h = '<div class="card v" id="stratModes"><div class="ch"><span class="lbl">Strategy status</span><span class="xs mute">auto test / promote</span></div>';
+  h += '<div class="xs mute" style="margin:-4px 0 8px">LIVE strategies trade the paper account. A strategy that wins under ' + Math.round(R.benchMaxWinRate * 100) + '% and loses money over ' + R.benchAfterTrades + ' trades is benched to TESTING: it keeps making test trades with no account money and is promoted back after ' + R.promoteAfterTrades + ' profitable test trades (profit factor ' + R.promoteMinProfitFactor + '+).</div>';
+  s.strategyModes.forEach(function (x) {
+    var live = x.mode !== 'testing', v = live ? x.live : x.test;
+    var rec = v.trades ? v.trades + ' ' + (live ? '' : 'test ') + (v.trades === 1 ? 'trade' : 'trades') + ' · ' + (v.winRate * 100).toFixed(0) + '% win · ' + sgnUsd(v.net) : 'no ' + (live ? '' : 'test ') + 'trades yet';
+    h += '<div class="row sm"><div class="l" style="flex:1"><b>' + esc(nice(x.name)) + '</b>' + (x.cooled ? ' <span class="tag a">COOLING</span>' : '') +
+      '<div class="xs mute">' + rec + (x.testOpen ? ' · ' + x.testOpen + ' test trade' + (x.testOpen > 1 ? 's' : '') + ' open' : '') + '</div>' +
+      (x.why ? '<div class="xs ' + (live ? 'up' : 'warn') + '">' + esc(x.why) + '</div>' : '') + '</div><span class="r"><span class="tag ' + (live ? 'g' : 'v') + '">' + (live ? 'LIVE' : 'TESTING') + '</span></span></div>';
+  });
+  return h + '</div>';
+}
+function calibrationCard(s) {
+  var C = s.calibration, tag = { working: ['g', 'WORKING'], mixed: ['a', 'MIXED'], broken: ['r', 'NOT WORKING'], unknown: ['n', 'TOO EARLY'] }[C.verdict];
+  var maxN = Math.max.apply(null, C.buckets.map(function (b) { return b.trades; }).concat([1]));
+  var h = '<div class="card" id="calib"><div class="ch"><span class="lbl">Score check</span><span class="tag ' + tag[0] + '">' + tag[1] + '</span></div>';
+  h += '<div class="xs mute" style="margin:-4px 0 8px">Do higher-scored trades actually win more? Built only from closed paper trades.</div>';
+  C.buckets.forEach(function (b) {
+    h += '<div class="tk-row" style="grid-template-columns:70px 1fr 110px"><span>Score ' + esc(b.label) + '</span><div class="bar"><i class="' + (b.avg == null ? '' : b.avg >= 0 ? 'g' : 'r') + '" style="width:' + Math.max(2, b.trades / maxN * 100) + '%"></i></div><span class="num" style="text-align:right">' + (b.trades ? b.trades + ' · ' + Math.round(b.winRate * 100) + '% · ' + sgnUsd(b.avg) : '—') + '</span></div>';
+  });
+  return h + '<div class="sm" style="margin-top:8px">' + esc(C.note) + '</div></div>';
 }
 
 /* ================================================================ data + actions */

@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from meme_hunter.data.market import SimMarket, amm_quote  # noqa: E402
 
 M = SimMarket(seed=int(sys.argv[2]) if len(sys.argv) > 2 else 7)
+ALERTS = []  # messages the Worker posted to the fake Discord webhook
 MODE = {"jupiter": "up"}  # "up" | "down" (401 like the retired keyless endpoint) — switch via GET /__mode?jupiter=down
 USDC = "EPjFWdd5AufqSSqeM2qJxB4fTB1vHbuyTbYf7hqx8f1v"
 SOL = "So11111111111111111111111111111111111111112"
@@ -55,6 +56,8 @@ class H(BaseHTTPRequestHandler):
                     f'<circle cx="32" cy="32" r="16" fill="hsl({(hue + 150) % 360},80%,65%)"/></svg>').encode()
             self.send_response(200); self.send_header("content-type", "image/svg+xml"); self.send_header("content-length", str(len(body))); self.end_headers()
             return self.wfile.write(body)
+        if u.path == "/__alerts":
+            return self.send(ALERTS)
         if u.path == "/__mode":
             MODE.update(q)
             return self.send(MODE)
@@ -90,6 +93,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path == "/discord":
+            ALERTS.append(req["content"])
+            return self.send({}, 200 if MODE.get("discord") != "down" else 500)
         method, params = req["method"], req["params"]
         if method == "getAccountInfo":
             f = M.mint_facts(params[0])

@@ -98,7 +98,8 @@ code{font-family:var(--fm);font-size:10.5px;color:var(--dim);word-break:break-al
 .chip.on{color:#fff;border-color:var(--violet);background:var(--violet-d);box-shadow:0 0 16px rgba(168,85,247,.3)}
 .tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:3px 7px;border-radius:7px;white-space:nowrap}
 .tag.g{color:var(--neon);background:var(--neon-d)}.tag.r{color:var(--red);background:var(--red-d)}.tag.a{color:var(--amber);background:var(--amber-d)}
-.tag.v{color:#d8b4fe;background:var(--violet-d)}.tag.n{color:var(--mute);background:rgba(255,255,255,.05)}
+.tag.v{color:#d8b4fe;background:var(--violet-d)}
+.brake-row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:7px 0}.brake-row .bar{grid-column:1/-1}.tag.n{color:var(--mute);background:rgba(255,255,255,.05)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--glass2)}
 .seg button{border:0;background:none;padding:7px 12px;font-size:12px;font-weight:600;color:var(--mute);cursor:pointer}
 .seg button.on{background:var(--violet-d);color:#fff}
@@ -425,10 +426,12 @@ function renderCommand() {
   h += '<div class="card ' + (riskMax >= 0.8 ? 'r' : '') + '"><div class="ch"><span class="lbl">Daily risk meter</span><span class="tag ' + (riskMax >= 1 ? 'r' : riskMax >= 0.6 ? 'a' : 'g') + '">' + (riskMax >= 1 ? 'LIMIT HIT' : riskMax >= 0.6 ? 'ELEVATED' : 'NORMAL') + '</span></div>';
   meters.forEach(function (m) { var f = Math.min(1, m[2] ? m[1] / m[2] : 0); h += '<div class="meter-row"><span class="sm">' + m[0] + '</span><span class="num sm mute">' + m[3] + '</span><div class="bar"><i class="' + (f >= 1 ? 'r' : f >= 0.6 ? 'a' : 'g') + '" style="width:' + Math.max(2, f * 100) + '%"></i></div></div>'; });
   h += '</div>';
+  h += brakesCard(s);
   h += '<div class="btns" style="margin:14px 0"><button class="btn neon" id="scanBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>SCAN NOW</button>' +
     (s.killed ? '<button class="btn vio" id="resumeBtn">▶ RESUME</button>' : '<button class="btn red" id="killBtn">⛔ KILL SWITCH</button>') + '</div>';
   if (s.killed && s.controlsLocked) h += '<div class="sm warn" style="margin:-4px 2px 10px">Resume needs a password: add an ACCESS_KEY secret in Cloudflare.</div>';
   h += healthCard(s);
+  h += alertsCard(s);
   h += '<div class="card feed"><div class="ch"><span class="lbl">Recent activity</span><span class="xs mute">last scan ' + ago(s.last && s.last.ts) + '</span></div>' +
     (s.events.slice(0, 15).map(function (e) { return '<div class="row"><span class="l sm">' + esc(e.text) + '</span><span class="r xs mute">' + ago(e.ts) + '</span></div>'; }).join('') || '<div class="empty sm">No activity yet.</div>') + '</div>';
   h += '<div class="xs dim" style="text-align:center;margin:18px 0">Paper money only · not financial advice</div></div>';
@@ -438,6 +441,32 @@ function renderCommand() {
   $('scanBtn').onclick = scanNow;
   if ($('killBtn')) $('killBtn').onclick = function () { if (confirm('Engage the kill switch? No new trades will open. Open trades keep being managed.')) control('/api/kill', 'Kill switch engaged'); };
   if ($('resumeBtn')) $('resumeBtn').onclick = function () { control('/api/resume', 'Hunting resumed'); };
+  $('alertTestBtn').onclick = function () {
+    var b = $('alertTestBtn'); b.disabled = true;
+    api('/api/alert-test', 'POST').then(function (r) { toast(r.error ? r.error : 'Test alert sent. Check Discord.', !!r.error); })
+      .catch(function (e) { toast(String(e.message || e), true); }).then(function () { b.disabled = false; });
+  };
+}
+function brakesCard(s) {
+  var B = s.brakes, cooled = s.strategyModes.filter(function (x) { return x.cooled; });
+  var rows = [
+    ['Losses, last 24 hours', B.loss24h, B.maxLoss24hUsd],
+    ['Losses, last 7 days', B.lossWeek, B.maxWeeklyLossUsd],
+  ];
+  var hit = rows.some(function (r) { return r[1] >= r[2]; }) || !!B.badHourNow;
+  var h = '<div class="card' + (hit ? ' r' : '') + '" id="brakesCard"><div class="ch"><span class="lbl">Extra brakes</span><span class="tag ' + (hit ? 'r' : cooled.length ? 'a' : 'g') + '">' + (hit ? 'BRAKING' : cooled.length ? 'PARTLY ON' : 'CLEAR') + '</span></div>';
+  h += '<div class="xs mute" style="margin:-4px 0 8px">Rolling limits that a midnight reset can\'t dodge, plus cool-downs learned from the bot\'s own record.</div>';
+  rows.forEach(function (m) { var f = Math.min(1, m[2] ? m[1] / m[2] : 0); h += '<div class="brake-row"><span class="sm">' + m[0] + '</span><span class="num sm mute">' + usd(m[1]) + ' / ' + usd(m[2]) + '</span><div class="bar"><i class="' + (f >= 1 ? 'r' : f >= 0.6 ? 'a' : 'g') + '" style="width:' + Math.max(2, f * 100) + '%"></i></div></div>'; });
+  h += '<div class="row sm"><span class="l">Strategies cooling down<div class="xs mute">' + B.strategyLossStreak + ' losses in a row → ' + B.strategyCooldownMin + ' min break</div></span><span class="r sm ' + (cooled.length ? 'warn' : 'mute') + '">' + (cooled.length ? esc(cooled.map(function (x) { return nice(x.name) + ' until ' + new Date(x.cooled.until).toISOString().slice(11, 16); }).join(', ')) + ' UTC' : 'none') + '</span></div>';
+  h += '<div class="row sm"><span class="l">Losing hours of the day<div class="xs mute">hours with 8+ trades and a bad record in the last 14 days</div></span><span class="r sm ' + (B.badHours.length ? 'warn' : 'mute') + '">' + (B.badHours.length ? B.badHours.map(function (b) { return String(b.hour).padStart(2, '0') + ':00'; }).join(', ') + ' UTC' : 'none found yet') + '</span></div>';
+  return h + '</div>';
+}
+function alertsCard(s) {
+  var on = s.alerts && s.alerts.configured;
+  return '<div class="card"><div class="ch"><span class="lbl">Phone alerts</span><span class="tag ' + (on ? 'g' : 'n') + '">' + (on ? 'ON' : 'OFF') + '</span></div>' +
+    (on ? '<div class="sm mute" style="margin-bottom:10px">Discord messages for every paper buy, sell, brake and strategy change.</div>'
+      : '<div class="sm mute" style="margin-bottom:10px">Get a Discord notification on your phone for every paper buy, sell and brake. In Discord: channel ⚙️ → Integrations → Webhooks → New Webhook → Copy Webhook URL. In Cloudflare, add it as a Secret named <b>DISCORD_WEBHOOK_URL</b> and Deploy.</div>') +
+    '<button class="btn ghost" id="alertTestBtn" style="width:100%">SEND TEST ALERT</button></div>';
 }
 function stat(k, v, s2) { return '<div class="stat"><div class="lbl" style="font-size:10px">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s2 + '</div></div>'; }
 function healthCard(s) {
@@ -518,6 +547,10 @@ function tokenCard(t, i) {
   h += '<div class="tk-chips"><span class="tag ' + st[0] + '">' + st[1] + '</span>';
   (t.hits || []).forEach(function (x) { h += '<span class="tag v">' + esc(nice(x.n).toUpperCase()) + '</span>'; });
   if (t.out === 'bought') h += '<span class="tag g">BOUGHT</span>';
+  if (t.out === 'test_buy') h += '<span class="tag v">TEST TRADE</span>';
+  if (t.out === 'confirming') h += '<span class="tag a">CONFIRMING</span>';
+  if (t.block && /^choppy/.test(t.block)) h += '<span class="tag a">CHOPPY</span>';
+  if (t.block && /^strategy cooling/.test(t.block)) h += '<span class="tag a">COOLING DOWN</span>';
   if (t.risk) h += '<span class="tag a">RISK BLOCKED</span>';
   if (t.fails && t.fails.length) h += '<span class="tag r" style="white-space:normal">' + esc(t.fails[0]) + '</span>';
   h += '</div><div class="na-line">◌ Bonding curve % · creator wallet · unique buyers: not tracked yet (Stage 1)</div></article>';
@@ -607,7 +640,7 @@ function paintToken(d) {
   // strategies
   h += '<div class="card"><div class="ch"><span class="lbl">Strategy signals</span></div>';
   h += (t.hits && t.hits.length ? t.hits.map(function (x) { return '<div class="check"><div class="ic ok">✓</div><div><div class="t">' + esc(nice(x.n)) + ' <span class="xs mute">confidence ' + Math.round(x.c * 100) + '%</span></div><div class="d">' + x.r.map(esc).join(' · ') + '</div></div></div>'; }).join('') : '<div class="sm mute">No strategy setup in the latest scan.</div>');
-  if (d.decisions.length) h += '<div class="lbl" style="margin:14px 0 4px">Decision history</div>' + d.decisions.slice(0, 8).map(function (x) { return '<div class="row sm"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'signal' ? 'a' : 'n') + '">' + esc(x.outcome.toUpperCase()) + '</span> ' + esc(nice(x.strategy)) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '') + '</div><span class="r"><span class="num">' + x.score + '</span><div class="xs mute">' + ago(x.ts) + '</div></span></div>'; }).join('');
+  if (d.decisions.length) h += '<div class="lbl" style="margin:14px 0 4px">Decision history</div>' + d.decisions.slice(0, 8).map(function (x) { return '<div class="row sm"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'test_buy' ? 'v' : x.outcome === 'signal' || x.outcome === 'confirming' ? 'a' : 'n') + '">' + esc(nice(x.outcome).toUpperCase()) + '</span> ' + esc(nice(x.strategy)) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '') + '</div><span class="r"><span class="num">' + x.score + '</span><div class="xs mute">' + ago(x.ts) + '</div></span></div>'; }).join('');
   h += '</div>';
   // eligibility
   h += '<div class="card ' + (d.eligible ? 'g' : 'r') + '"><div class="ch"><span class="lbl">Paper-trading eligibility</span></div><div class="verdict ' + (d.eligible ? 'up' : 'down') + '">' + (d.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE') + '</div><div class="xs mute" style="margin-bottom:8px">As of the last scan. The bot enters automatically when every check passes. There is no manual buy.</div>' +
@@ -650,6 +683,8 @@ function analysis(d) {
   if (t.ch.h1 > 80) flow.push('it is up ' + t.ch.h1.toFixed(0) + '% in an hour, so exhaustion risk is high');
   if (flow.length) out.push('<p>Market: ' + esc(flow.join('; ')) + '.</p>');
   if (t.hits && t.hits.length) out.push('<p><b class="vio">Setup detected:</b> ' + esc(t.hits.map(function (h) { return nice(h.n); }).join(', ')) + '.' + (t.score != null ? ' Scored ' + t.score + ' with a ' + t.rt + '% round-trip cost.' : '') + '</p>');
+  if (t.block) out.push('<p class="warn">On hold: ' + esc(t.block) + '.</p>');
+  if (t.test) out.push('<p class="vio">This setup\'s strategy is in test mode, so it only makes test trades (no account money) until its record earns a promotion.</p>');
   if (t.risk) out.push('<p class="warn">The risk engine blocked the trade: ' + esc(t.risk.join('; ')) + '.</p>');
   out.push('<p class="xs dim">Generated from the bot\'s own checks, not a prediction. Creator and wallet-level analysis isn\'t available yet.</p>');
   return out.join('');
@@ -776,9 +811,14 @@ function renderIntel() {
   var sig = T.filter(function (t) { return t.hits && t.hits.length; });
   h += card('Active strategy signals', sig.length ? 'ok' : 'na', 'Tokens that passed security and matched a strategy in the latest scan.',
     sig.map(function (t) { return '<div class="row sm tkl" data-tok="' + attr(t.t) + '" style="cursor:pointer"><span class="l">$' + esc(t.s) + ' <span class="xs vio">' + esc(t.hits.map(function (x) { return nice(x.n); }).join(', ')) + '</span>' + (t.risk ? '<div class="xs warn">risk: ' + esc(t.risk[0]) + '</div>' : '') + '</span><span class="r num">' + (t.score != null ? t.score : '~' + t.est) + '</span></div>'; }).join('') || '<div class="sm mute">No setups right now. The bot waits instead of forcing trades.</div>', 'v');
+  // entry filters (chop + confirmation)
+  var F = s.filters, choppy = T.filter(function (t) { return t.block && /^choppy/.test(t.block); }), waitT = T.filter(function (t) { return t.out === 'confirming'; });
+  h += card('Entry filters', choppy.length || waitT.length ? 'mid' : 'ok', 'Charts that flip direction ' + F.chopMaxFlips + '+ times in ' + F.chopWindow + ' minutes are skipped as chop. A buy signal must show up on ' + F.confirmScans + ' scans in a row before the bot buys.',
+    '<div class="grid2">' + stat('Skipped as choppy', choppy.length, 'latest scan') + stat('Waiting to confirm', waitT.length, 'signals seen once') + '</div>' +
+    choppy.concat(waitT).slice(0, 6).map(function (t) { return '<div class="row sm tkl" data-tok="' + attr(t.t) + '" style="cursor:pointer"><span class="l">$' + esc(t.s) + '<div class="xs mute">' + esc(t.block || '') + '</div></span><span class="r"><span class="tag ' + (t.out === 'confirming' ? 'a' : 'n') + '">' + (t.out === 'confirming' ? 'CONFIRMING' : 'CHOPPY') + '</span></span></div>'; }).join(''));
   // decisions
   h += card('Pass / fail log', 'na', 'The latest decisions and rejections, with the exact reason.',
-    (s.decisions.slice(0, 8).map(function (x) { return '<div class="row sm tkl" data-tok="' + attr(x.token) + '" style="cursor:pointer"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'signal' ? 'a' : 'n') + '">' + esc(x.outcome.toUpperCase()) + '</span> $' + esc(x.symbol) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '<div class="xs mute">' + esc((x.details.reasons || []).slice(0, 2).join('; ')) + '</div>') + '</div><span class="r num">' + x.score + '</span></div>'; }).join('')) +
+    (s.decisions.slice(0, 8).map(function (x) { return '<div class="row sm tkl" data-tok="' + attr(x.token) + '" style="cursor:pointer"><div class="l"><span class="tag ' + (x.outcome === 'bought' ? 'g' : x.outcome === 'test_buy' ? 'v' : x.outcome === 'signal' || x.outcome === 'confirming' ? 'a' : 'n') + '">' + esc(nice(x.outcome).toUpperCase()) + '</span> $' + esc(x.symbol) + (x.details.risk ? '<div class="xs down">' + esc(x.details.risk.join('; ')) + '</div>' : '<div class="xs mute">' + esc((x.details.reasons || []).slice(0, 2).join('; ')) + '</div>') + '</div><span class="r num">' + x.score + '</span></div>'; }).join('')) +
     (s.graveyard.slice(0, 6).map(function (g) { return '<div class="row sm tkl" data-tok="' + attr(g.token) + '" style="cursor:pointer"><div class="l"><span class="tag r">REJECTED</span> $' + esc(g.symbol) + '<div class="xs down">' + esc(g.reasons.join('; ')) + '</div></div><span class="r xs mute">' + ago(g.last_seen) + '</span></div>'; }).join('')) || '<div class="sm mute">No decisions yet.</div>');
   $('view').innerHTML = h + '</div>';
   document.querySelectorAll('.tkl').forEach(function (el) { el.onclick = function () { openToken(el.dataset.tok); }; });
@@ -808,12 +848,37 @@ function renderVault() {
     h += '<div class="card"><div class="ch"><span class="lbl">Trade history</span><span class="xs mute">' + hist.length + ' total</span></div>' + hist.slice(0, UI.hist).map(tradeRow).join('') +
       (hist.length > UI.hist ? '<button class="btn ghost" id="moreHist" style="width:100%;margin-top:10px">SHOW MORE</button>' : '') + '</div>';
   }
+  h += strategyModesCard(s) + calibrationCard(s);
   h += '<div class="card r"><div class="ch"><span class="lbl">Danger zone</span></div><div class="sm mute" style="margin-bottom:10px">Erase all paper trades and start again at ' + usd(s.start) + '. The Graveyard and security cache are kept.</div><button class="btn red" id="resetBtn" style="width:100%"' + (s.controlsLocked ? ' disabled' : '') + '>RESET PAPER ACCOUNT</button>' + (s.controlsLocked ? '<div class="xs warn" style="margin-top:8px">Needs a password: add an ACCESS_KEY secret in Cloudflare.</div>' : '') + '</div>';
   $('view').innerHTML = h + '</div>';
   if ($('eqCurve')) drawEquity($('eqCurve'), false);
   if ($('moreHist')) $('moreHist').onclick = function () { UI.hist += 30; renderVault(); };
   $('resetBtn').onclick = function () { if (confirm('Erase ALL paper trades and start over?')) control('/api/reset', 'Paper account reset'); };
   wireTradeRows();
+}
+
+function strategyModesCard(s) {
+  var R = s.rules;
+  var h = '<div class="card v" id="stratModes"><div class="ch"><span class="lbl">Strategy status</span><span class="xs mute">auto test / promote</span></div>';
+  h += '<div class="xs mute" style="margin:-4px 0 8px">LIVE strategies trade the paper account. A strategy that wins under ' + Math.round(R.benchMaxWinRate * 100) + '% and loses money over ' + R.benchAfterTrades + ' trades is benched to TESTING: it keeps making test trades with no account money and is promoted back after ' + R.promoteAfterTrades + ' profitable test trades (profit factor ' + R.promoteMinProfitFactor + '+).</div>';
+  s.strategyModes.forEach(function (x) {
+    var live = x.mode !== 'testing', v = live ? x.live : x.test;
+    var rec = v.trades ? v.trades + ' ' + (live ? '' : 'test ') + (v.trades === 1 ? 'trade' : 'trades') + ' · ' + (v.winRate * 100).toFixed(0) + '% win · ' + sgnUsd(v.net) : 'no ' + (live ? '' : 'test ') + 'trades yet';
+    h += '<div class="row sm"><div class="l" style="flex:1"><b>' + esc(nice(x.name)) + '</b>' + (x.cooled ? ' <span class="tag a">COOLING</span>' : '') +
+      '<div class="xs mute">' + rec + (x.testOpen ? ' · ' + x.testOpen + ' test trade' + (x.testOpen > 1 ? 's' : '') + ' open' : '') + '</div>' +
+      (x.why ? '<div class="xs ' + (live ? 'up' : 'warn') + '">' + esc(x.why) + '</div>' : '') + '</div><span class="r"><span class="tag ' + (live ? 'g' : 'v') + '">' + (live ? 'LIVE' : 'TESTING') + '</span></span></div>';
+  });
+  return h + '</div>';
+}
+function calibrationCard(s) {
+  var C = s.calibration, tag = { working: ['g', 'WORKING'], mixed: ['a', 'MIXED'], broken: ['r', 'NOT WORKING'], unknown: ['n', 'TOO EARLY'] }[C.verdict];
+  var maxN = Math.max.apply(null, C.buckets.map(function (b) { return b.trades; }).concat([1]));
+  var h = '<div class="card" id="calib"><div class="ch"><span class="lbl">Score check</span><span class="tag ' + tag[0] + '">' + tag[1] + '</span></div>';
+  h += '<div class="xs mute" style="margin:-4px 0 8px">Do higher-scored trades actually win more? Built only from closed paper trades.</div>';
+  C.buckets.forEach(function (b) {
+    h += '<div class="tk-row" style="grid-template-columns:70px 1fr 110px"><span>Score ' + esc(b.label) + '</span><div class="bar"><i class="' + (b.avg == null ? '' : b.avg >= 0 ? 'g' : 'r') + '" style="width:' + Math.max(2, b.trades / maxN * 100) + '%"></i></div><span class="num" style="text-align:right">' + (b.trades ? b.trades + ' · ' + Math.round(b.winRate * 100) + '% · ' + sgnUsd(b.avg) : '—') + '</span></div>';
+  });
+  return h + '<div class="sm" style="margin-top:8px">' + esc(C.note) + '</div></div>';
 }
 
 /* ================================================================ data + actions */

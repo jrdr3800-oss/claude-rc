@@ -38,6 +38,7 @@ Cloudflare sometimes renames menu items. If a name below doesn't match exactly, 
 |---|---|
 | `JUPITER_API_KEY` | **Strongly recommended.** Jupiter retired its free keyless endpoint. Get a free key at portal.jup.ag and add it as a **Secret**. Without it, price quotes are slow or refused, and the dashboard's Data sources card will say so. |
 | `SOLANA_RPC_URL` | A faster Solana connection, e.g. a free Helius URL. **Add it as a Secret**, because it contains your key. |
+| `DISCORD_WEBHOOK_URL` | **Phone alerts.** In Discord: channel ⚙️ → Integrations → Webhooks → New Webhook → Copy Webhook URL. Add it as a **Secret**. You get a message for every paper buy, sell, halt and strategy change. Test it with **Send test alert** on the Command tab. |
 | `SETTINGS` | JSON overrides, e.g. `{"risk":{"maxTradeUsd":20},"engine":{"minScore":70}}` |
 
 All the defaults are at the top of `worker.js` (`DEFAULTS`).
@@ -55,8 +56,21 @@ All the defaults are at the top of `worker.js` (`DEFAULTS`).
   within seconds instead of a minute. For paper-testing strategies, once a minute is fine.
 - **Kill switch** on the dashboard stops new buys (open trades are still managed). **Reset paper account**
   wipes trades and starts over at $1,000.
-- **Adding a strategy** (for example from a video): add an entry to the `STRATEGIES` list in `worker.js`,
-  paste the file again, and deploy. Its results then show up separately under **Vault → Strategy performance**.
+- **Adding a strategy** (for example from a video): add an entry to the `STRATEGIES` list in `worker.js` with
+  `test: true`, paste the file again, and deploy. It starts in **test mode**: it makes test trades that never touch
+  the account, and is promoted to live automatically once 15 test trades make money (profit factor 1.2+).
+
+## Safety filters and brakes (ideas borrowed from Oshi)
+
+- **Chop filter:** a chart that changes direction 7+ times in its last 12 one-minute moves is skipped.
+- **Signal must hold:** a buy signal has to show up on 2 scans in a row (at least 40 s apart) before buying.
+- **Strategy test mode:** a live strategy that wins under 45% and loses money over its last 20 trades is benched
+  to test trades. Only test trades made after benching count toward promotion. See **Vault → Strategy status**.
+- **Extra brakes:** no new buys after losing $150 in any 24 hours or $300 in 7 days. A strategy with 4 losses in
+  a row sits out 2 hours. An hour of the day with 8+ trades, ≤30% wins and a loss in the last 14 days is skipped.
+- **Score check** (Vault): shows whether higher-scored trades actually win more. It needs 20+ trades to judge.
+
+All of these are in `DEFAULTS` and can be changed with `SETTINGS`.
 
 ## Dashboard
 
@@ -69,7 +83,7 @@ The dashboard source is `dashboard.html`. After editing it, run `python3 build_p
 `worker.js`, which stays a single file you can paste.
 
 API (all read-only except where noted): `GET /api/state`, `/api/scan`, `/api/trades`, `/api/token?t=<mint>`;
-`POST /api/run`, `/api/kill`, `/api/resume`, `/api/reset`, `/api/close?id=<position>&frac=<0..1>` (manual paper exit).
+`POST /api/run`, `/api/alert-test`, `/api/kill`, `/api/resume`, `/api/reset`, `/api/close?id=<position>&frac=<0..1>` (manual paper exit).
 
 ## Local testing (developers)
 
@@ -77,6 +91,8 @@ API (all read-only except where noted): `GET /api/state`, `/api/scan`, `/api/tra
 npm install
 python3 test/mock_apis.py 9911 &          # fake DEX Screener/Jupiter/RPC built on the Python simulator
 cp .dev.vars.test .dev.vars && npx wrangler dev --port 8799 --test-scheduled
+# tests usually add SETTINGS='{"engine":{"jupiterMinGapMs":0,"confirmMinGapSec":0}}' to .dev.vars
 curl -X POST "http://127.0.0.1:8799/api/run?key=testkey"
 node test/ui_e2e.cjs http://127.0.0.1:8799 testkey /tmp/shots   # clicks every control on an iPhone-sized screen
+node test/logic_test.mjs                                          # chop filter, brakes, test/promote, score check
 ```
