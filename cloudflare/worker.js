@@ -37,13 +37,17 @@ const DEFAULTS = {
     maxHoldMin: 90, staleMomentumMin: 25, emergencyLiqDropPct: 30,
   },
   engine: {
-    minScore: 65, networkFeeUsd: 0.01, watchlistSize: 120, securityTtlMin: 30, historyMin: 60,
+    minScore: 65, networkFeeUsd: 0.01, watchlistSize: 120, securityTtlMin: 30,
     maxSecurityChecksPerRun: 5, maxEntryQuotesPerRun: 4, subrequestBudget: 45, slippageBps: 300,
+    historyPoints: 60, maxTrackedTokens: 80, decisionsKeepDays: 14, eventsKeep: 300,
+    lockSeconds: 55, d1DailyWriteLimit: 100000, exitQuoteStaleMin: 5, jupiterMinGapMs: null,
   },
 };
+const SCHEMA_VERSION = 2;
 
 const DEX = (env) => env.DEXSCREENER_BASE || "https://api.dexscreener.com";
-const JUP = (env) => env.JUPITER_BASE || "https://lite-api.jup.ag";
+// lite-api.jup.ag (keyless) was retired by Jupiter; api.jup.ag takes an optional free key from portal.jup.ag.
+const JUP = (env) => env.JUPITER_BASE || "https://api.jup.ag";
 const RPC = (env) => env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
 
 function settings(env) {
@@ -56,20 +60,52 @@ function settings(env) {
 }
 
 // ------------------------------------------------------------------ http with subrequest budget
+class HttpError extends Error {
+  constructor(status, url, body) { super(`HTTP ${status} ${url.split("?")[0]}${body ? ": " + body.slice(0, 160) : ""}`); this.status = status; this.body = body || ""; }
+}
+class BudgetError extends Error { constructor() { super("subrequest budget exhausted"); } }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Every outside call goes through here: it enforces the per-run budget and records each source's health.
 class Net {
-  constructor(budget) { this.left = budget; this.used = 0; }
-  async json(url, init) {
-    if (this.left <= 0) throw new Error("subrequest budget exhausted");
-    this.left--; this.used++;
-    const r = await fetch(url, { ...init, headers: { accept: "application/json", "content-type": "application/json", ...(init?.headers || {}) } });
-    if (!r.ok) throw new Error(`HTTP ${r.status} ${url.split("?")[0]}`);
-    return r.json();
+  constructor(budget, health, env) { this.left = budget; this.used = 0; this.health = health; this.env = env; this.lastJup = 0; }
+  mark(src, ok, msg) {
+    const h = (this.health[src] ||= { calls: 0, fails: 0 });
+    h.calls++;
+    if (ok) { h.ok = Date.now(); h.fails = 0; } else { h.err = Date.now(); h.fails++; h.msg = String(msg).slice(0, 200); }
   }
-  rpc(env, method, params) {
-    return this.json(RPC(env), { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })
-      .then((r) => { if (r.error) throw new Error(`RPC ${method}: ${JSON.stringify(r.error)}`); return r.result; });
+  async json(url, init, src = "other") {
+    if (this.left <= 0) throw new BudgetError();
+    this.left--; this.used++;
+    const headers = { accept: "application/json", "content-type": "application/json", ...(init?.headers || {}) };
+    if (src.startsWith("jupiter")) {
+      if (this.env.JUPITER_API_KEY) headers["x-api-key"] = this.env.JUPITER_API_KEY;
+      const gap = this.gapMs ?? (this.env.JUPITER_API_KEY ? 1050 : 2100); // free key ≈ 1 req/s; keyless is slower still
+      const wait = this.lastJup + gap - Date.now();
+      if (wait > 0) await sleep(wait);
+      this.lastJup = Date.now();
+    }
+    let r;
+    try { r = await fetch(url, { ...init, headers }); }
+    catch (e) { this.mark(src, false, e.message); throw e; }
+    if (!r.ok) {
+      const body = await r.text().catch(() => "");
+      const err = new HttpError(r.status, url, body);
+      // a "no route" answer is the source working correctly, not an outage
+      this.mark(src, isNoRoute(err), err.message);
+      throw err;
+    }
+    try { const j = await r.json(); this.mark(src, true); return j; }
+    catch (e) { this.mark(src, false, "bad JSON"); throw e; }
+  }
+  async rpc(env, method, params) {
+    const r = await this.json(RPC(env), { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, "solana_rpc");
+    if (r.error) { this.mark("solana_rpc", false, `${method}: ${JSON.stringify(r.error)}`); throw new Error(`RPC ${method}: ${JSON.stringify(r.error)}`); }
+    return r.result;
   }
 }
+const NO_ROUTE_RE = /COULD_NOT_FIND_ANY_ROUTE|NO_ROUTES_FOUND|TOKEN_NOT_TRADABLE|not tradable|no route/i;
+const isNoRoute = (e) => e instanceof HttpError && [400, 404, 422].includes(e.status) && NO_ROUTE_RE.test(e.body);
 
 // ------------------------------------------------------------------ data sources
 const num = (x) => (Number.isFinite(+x) ? +x : 0);
@@ -93,8 +129,8 @@ async function discover(net, env) {
   const found = [];
   for (const path of ["/token-profiles/latest/v1", "/token-boosts/latest/v1", "/token-boosts/top/v1"]) {
     try {
-      for (const r of await net.json(DEX(env) + path)) if (r.chainId === "solana" && r.tokenAddress) found.push(r.tokenAddress);
-    } catch (e) { /* one feed failing is fine */ }
+      for (const r of await net.json(DEX(env) + path, undefined, "dexscreener")) if (r.chainId === "solana" && r.tokenAddress) found.push(r.tokenAddress);
+    } catch (e) { if (e instanceof BudgetError) throw e; /* one feed failing is fine; health records it */ }
   }
   return found;
 }
@@ -103,7 +139,8 @@ async function snapshots(net, env, addrs, now) {
   const best = {};
   for (let i = 0; i < addrs.length; i += 30) {
     let pairs = [];
-    try { pairs = await net.json(`${DEX(env)}/tokens/v1/solana/${addrs.slice(i, i + 30).join(",")}`); } catch (e) { continue; }
+    try { pairs = await net.json(`${DEX(env)}/tokens/v1/solana/${addrs.slice(i, i + 30).join(",")}`, undefined, "dexscreener"); }
+    catch (e) { if (e instanceof BudgetError) throw e; continue; }
     for (const p of pairs || []) {
       const s = parsePair(p, now);
       if (s && (!best[s.token] || s.liq > best[s.token].liq)) best[s.token] = s;
@@ -112,26 +149,31 @@ async function snapshots(net, env, addrs, now) {
   return best;
 }
 
+// Returns { state: "ok", r } | { state: "no_route", why } | { state: "unavailable", why }.
+// Only "no_route" is evidence about the token. "unavailable" means OUR data source failed.
 async function jupQuote(net, env, s, inMint, outMint, rawAmount) {
   const q = new URLSearchParams({ inputMint: inMint, outputMint: outMint, amount: rawAmount,
     slippageBps: String(s.engine.slippageBps), restrictIntermediateTokens: "true" });
   try {
-    const r = await net.json(`${JUP(env)}/swap/v1/quote?${q}`);
-    return r && r.outAmount ? r : null;
-  } catch (e) { if (String(e).includes("budget")) throw e; return null; }
+    const r = await net.json(`${JUP(env)}/swap/v1/quote?${q}`, undefined, "jupiter_quote");
+    return r && r.outAmount ? { state: "ok", r } : { state: "unavailable", why: "empty quote" };
+  } catch (e) {
+    if (e instanceof BudgetError) throw e;
+    return isNoRoute(e) ? { state: "no_route", why: e.message } : { state: "unavailable", why: e.message };
+  }
 }
 const rawUnits = (x) => BigInt(Math.max(0, Math.floor(x))).toString();
 
 async function buyQuote(net, env, s, snap, dec, usd) {
-  const r = await jupQuote(net, env, s, USDC, snap.token, rawUnits(usd * 1e6));
-  if (!r) return { ok: false, tokens: 0, valueUsd: 0, impact: 100 };
+  const { state, r } = await jupQuote(net, env, s, USDC, snap.token, rawUnits(usd * 1e6));
+  if (state !== "ok") return { ok: false, state, tokens: 0, valueUsd: 0, impact: 100 };
   const tokens = Number(r.outAmount) / 10 ** dec;
-  return { ok: true, tokens, valueUsd: tokens * snap.price, impact: num(r.priceImpactPct) * 100 };
+  return { ok: true, state, tokens, valueUsd: tokens * snap.price, impact: num(r.priceImpactPct) * 100 };
 }
 async function sellQuote(net, env, s, snap, dec, tokens) {
-  const r = await jupQuote(net, env, s, snap.token, USDC, rawUnits(tokens * 10 ** dec));
-  if (!r) return { ok: false, usd: 0, impact: 100 };
-  return { ok: true, usd: Number(r.outAmount) / 1e6, impact: num(r.priceImpactPct) * 100 };
+  const { state, r } = await jupQuote(net, env, s, snap.token, USDC, rawUnits(tokens * 10 ** dec));
+  if (state !== "ok") return { ok: false, state, usd: 0, impact: 100 };
+  return { ok: true, state, usd: Number(r.outAmount) / 1e6, impact: num(r.priceImpactPct) * 100 };
 }
 
 async function onchainFacts(net, env, s, snap) {
@@ -150,7 +192,8 @@ async function onchainFacts(net, env, s, snap) {
     holders: largest.map((a, i) => ({ owner: owners[i], amount: Number(a.amount) })),
   };
   const probe = await sellQuote(net, env, s, snap, facts.decimals, 10 / snap.price);
-  facts.sellOk = probe.ok;
+  // true = sellable, false = Jupiter says no route, null = could not check (source down) — never buried for null
+  facts.sellOk = probe.state === "ok" ? true : probe.state === "no_route" ? false : null;
   return facts;
 }
 
@@ -176,12 +219,13 @@ function security(snap, f, cfg) {
   if (top1 > cfg.maxSingleHolderPct) { fails.push(`one wallet holds ${top1.toFixed(1)}%`); score -= 30; }
   if (top10 > cfg.maxTop10Pct) { fails.push(`top-10 wallets hold ${top10.toFixed(1)}%`); score -= 25; }
   else if (top10 > cfg.maxTop10Pct * 0.7) { warns.push(`top-10 hold ${top10.toFixed(1)}%`); score -= 10; }
-  if (!f.sellOk) { fails.push("no executable SELL route (possible honeypot)"); score = 0; }
+  if (f.sellOk === false) { fails.push("no executable SELL route (possible honeypot)"); score = 0; }
+  else if (f.sellOk !== true) { fails.push("sell route unverified: quote source unavailable"); score = Math.min(score, 50); }
   if (snap.buys.h1 > 30 && snap.sells.h1 === 0) { fails.push("buys but zero sells in 1h (honeypot pattern)"); score -= 50; }
   if (snap.ageMin < cfg.minPairAgeMin) fails.push(`pair only ${snap.ageMin.toFixed(1)} min old`);
   return { passed: !fails.length, score: Math.max(0, Math.min(100, score)), fails, warns, top1, top10 };
 }
-const TRANSIENT = ["pair only", "liquidity only"];
+const TRANSIENT = ["pair only", "liquidity only", "sell route unverified"];
 
 // ------------------------------------------------------------------ market intelligence
 function flowOf(s) {
@@ -321,18 +365,52 @@ function exitDecision(p, s, f, sellOk, now, cfg) {
 }
 
 // ------------------------------------------------------------------ database
-const SCHEMA = [
+// D1 free plan: 100,000 rows written/day (inserts, updates, deletes AND index entries all count).
+// So per-minute data lives in a few JSON rows instead of one row per token per minute.
+const BASE_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS positions (id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT, symbol TEXT, strategy TEXT, decimals INTEGER, opened_at INTEGER, closed_at INTEGER, entry_price REAL, tokens REAL, cost_usd REAL, entry_liq REAL, score REAL, components TEXT, regime TEXT, peak REAL, trough REAL, last_price REAL, realized REAL DEFAULT 0, fees REAL DEFAULT 0, tp_hits INTEGER DEFAULT 0, last_mom INTEGER, net_pnl REAL, exit_reason TEXT)",
   "CREATE TABLE IF NOT EXISTS fills (id INTEGER PRIMARY KEY AUTOINCREMENT, position_id INTEGER, ts INTEGER, side TEXT, usd REAL, price REAL, impact REAL, fee REAL, reason TEXT)",
   "CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, token TEXT, symbol TEXT, outcome TEXT, strategy TEXT, score REAL, details TEXT)",
   "CREATE TABLE IF NOT EXISTS graveyard (token TEXT PRIMARY KEY, symbol TEXT, first_seen INTEGER, last_seen INTEGER, times INTEGER, reasons TEXT)",
   "CREATE TABLE IF NOT EXISTS seccache (token TEXT PRIMARY KEY, ts INTEGER, facts TEXT)",
-  "CREATE TABLE IF NOT EXISTS history (token TEXT, ts INTEGER, price REAL, liq REAL)",
-  "CREATE INDEX IF NOT EXISTS history_token_ts ON history(token, ts)",
   "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, text TEXT)",
 ];
-async function ensureSchema(db) { await db.batch(SCHEMA.map((q) => db.prepare(q))); }
+// v2 (Stage 0): executable exit value on positions; drop per-row price history (blew the D1 write limit);
+// un-bury tokens whose ONLY reason was a failed sell quote (the old Jupiter endpoint was retired, so those
+// "honeypots" may have been our data source failing, not the token).
+const MIGRATION_V2 = [
+  "ALTER TABLE positions ADD COLUMN exit_value REAL",
+  "ALTER TABLE positions ADD COLUMN exit_value_ts INTEGER",
+  "DROP INDEX IF EXISTS history_token_ts",
+  "DROP TABLE IF EXISTS history",
+  `DELETE FROM graveyard WHERE reasons IN ('["no executable SELL route (possible honeypot)"]', '["EMERGENCY: sell route disappeared"]')`,
+  "DELETE FROM seccache",
+];
+const OLD_KV_KEYS = ["cash", "peak", "day", "realizedToday", "consecLosses", "watch", "solHist", "last"];
+
+async function ensureSchema(db) {
+  const row = await db.prepare("SELECT v FROM kv WHERE k = 'schema'").first().catch(() => null);
+  if (row && JSON.parse(row.v) >= SCHEMA_VERSION) return;
+  await db.batch(BASE_SCHEMA.map((q) => db.prepare(q)));
+  const v = row ? JSON.parse(row.v) : 0;
+  const notes = [];
+  if (v < 2) {
+    for (const q of MIGRATION_V2) {
+      try {
+        const r = await db.prepare(q).run();
+        if (q.startsWith("DELETE FROM graveyard") && r.meta?.changes) notes.push(`♻️ ${r.meta.changes} token(s) removed from the Graveyard for re-checking (old price source was down, not proof of a honeypot)`);
+      } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; } // another request already migrated
+    }
+    // fold the old one-key-per-value state into a single row
+    const old = Object.fromEntries((await db.prepare(`SELECT k, v FROM kv WHERE k IN (${inList(OLD_KV_KEYS)})`).bind(...OLD_KV_KEYS).all()).results.map((r) => [r.k, JSON.parse(r.v)]));
+    if (Object.keys(old).length) {
+      await db.batch([putKv(db, "state", old), db.prepare(`DELETE FROM kv WHERE k IN (${inList(OLD_KV_KEYS)})`).bind(...OLD_KV_KEYS)]);
+    }
+    notes.push("🛠️ Upgraded to Stage 0 foundation (schema v2)");
+  }
+  await db.batch([putKv(db, "schema", SCHEMA_VERSION), ...notes.map((n) => db.prepare("INSERT INTO events (ts, text) VALUES (?, ?)").bind(Date.now(), n))]);
+}
 async function loadKv(db) {
   const rows = (await db.prepare("SELECT k, v FROM kv").all()).results;
   return Object.fromEntries(rows.map((r) => [r.k, JSON.parse(r.v)]));
@@ -340,45 +418,63 @@ async function loadKv(db) {
 const putKv = (db, k, v) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, JSON.stringify(v));
 const inList = (arr) => arr.map(() => "?").join(",") || "NULL";
 
+// One scan at a time: the cron run and a "Scan now" tap must never both buy.
+async function acquireLock(db, owner, now, ttlMs) {
+  const r = await db.prepare("INSERT INTO kv (k, v) VALUES ('lock', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(json_extract(kv.v, '$.until') AS INTEGER) < ?")
+    .bind(JSON.stringify({ until: now + ttlMs, owner }), now).run();
+  return (r.meta?.changes ?? 0) === 1;
+}
+const releaseLock = (db, owner) => db.prepare("DELETE FROM kv WHERE k = 'lock' AND json_extract(v, '$.owner') = ?").bind(owner).run().catch(() => {});
+
 // ------------------------------------------------------------------ one bot cycle
 async function runCycle(env) {
   const db = env.DB, s = settings(env), now = Date.now();
-  const net = new Net(s.engine.subrequestBudget);
   await ensureSchema(db);
+  const owner = crypto.randomUUID();
+  if (!(await acquireLock(db, owner, now, s.engine.lockSeconds * 1000))) return { skipped: true, reason: "another scan is already running" };
+  try { return await cycleBody(env, db, s, now); }
+  finally { await releaseLock(db, owner); }
+}
+
+async function cycleBody(env, db, s, now) {
   const kv = await loadKv(db);
+  const S = kv.state || {};
+  const health = S.health || {};
+  const net = new Net(s.engine.subrequestBudget, health, env);
+  net.gapMs = s.engine.jupiterMinGapMs; // null = automatic pacing (only tests set this)
   const writes = [], events = [];
   const ev = (t) => events.push(t);
-  let cash = kv.cash ?? s.risk.startingCapital, peak = kv.peak ?? cash;
+  let cash = S.cash ?? s.risk.startingCapital, peak = S.peak ?? cash;
   const day = new Date(now).toISOString().slice(0, 10);
-  let realizedToday = kv.day === day ? kv.realizedToday ?? 0 : 0, consec = kv.consecLosses ?? 0;
+  let realizedToday = S.day === day ? S.realizedToday ?? 0 : 0, consec = S.consecLosses ?? 0;
+  const d1 = S.d1?.day === day ? S.d1 : { day, written: 0, read: 0 };
 
   const open = (await db.prepare("SELECT * FROM positions WHERE closed_at IS NULL").all()).results;
 
   // discovery + watchlist
   const fresh = await discover(net, env);
-  let watch = [...new Set([...fresh, ...(kv.watch || [])])].slice(0, s.engine.watchlistSize);
+  let watch = [...new Set([...fresh, ...(S.watch || [])])].slice(0, s.engine.watchlistSize);
   watch = [...new Set([...open.map((p) => p.token), ...watch])];
   const snaps = await snapshots(net, env, watch, now);
   const list = Object.values(snaps);
 
   // SOL trend from our own history (Jupiter price API)
   let solPrice = 0;
-  try { solPrice = num((await net.json(`${JUP(env)}/price/v3?ids=${SOL}`))[SOL]?.usdPrice); } catch (e) {}
-  const solHist = (kv.solHist || []).filter((x) => now - x[0] <= 65 * 60000);
+  try { solPrice = num((await net.json(`${JUP(env)}/price/v3?ids=${SOL}`, undefined, "jupiter_price"))[SOL]?.usdPrice); }
+  catch (e) { if (e instanceof BudgetError) throw e; }
+  const solHist = (S.solHist || []).filter((x) => now - x[0] <= 65 * 60000);
   if (solPrice) solHist.push([now, solPrice]);
   const solChange = solHist.length > 1 && solHist.at(-1)[0] - solHist[0][0] >= 30 * 60000 ? (solHist.at(-1)[1] / solHist[0][1] - 1) * 100 : 0;
   const regime = regimeOf(solChange, list);
 
-  // history (own price/liquidity series per token)
-  for (const x of list) writes.push(db.prepare("INSERT INTO history (token, ts, price, liq) VALUES (?, ?, ?, ?)").bind(x.token, now, x.price, x.liq));
-  writes.push(db.prepare("DELETE FROM history WHERE ts < ?").bind(now - s.engine.historyMin * 60000));
-  const interesting = list.filter((x) => x.liq >= s.risk.minLiquidityUsd || open.some((p) => p.token === x.token)).map((x) => x.token);
-  const hist = {};
-  if (interesting.length) {
-    const rows = (await db.prepare(`SELECT token, price, liq FROM history WHERE token IN (${inList(interesting)}) ORDER BY ts`).bind(...interesting).all()).results;
-    for (const r of rows) (hist[r.token] ||= []).push(r);
-  }
-  for (const x of list) (hist[x.token] ||= []).push({ price: x.price, liq: x.liq });
+  // price/liquidity history: ONE row for all tracked tokens (open positions first, then liquid candidates)
+  const series = (await db.prepare("SELECT v FROM kv WHERE k = 'series'").first().then((r) => (r ? JSON.parse(r.v) : {})).catch(() => ({})));
+  const tracked = [...new Set([...open.map((p) => p.token), ...list.filter((x) => x.liq >= s.risk.minLiquidityUsd).sort((a, b) => b.liq - a.liq).map((x) => x.token)])]
+    .filter((t) => snaps[t]).slice(0, s.engine.maxTrackedTokens);
+  const newSeries = {};
+  for (const t of tracked) newSeries[t] = [...(series[t] || []), [now, snaps[t].price, snaps[t].liq]].slice(-s.engine.historyPoints);
+  for (const [t, pts] of Object.entries(series)) if (!newSeries[t] && now - pts.at(-1)[0] < 30 * 60000 && Object.keys(newSeries).length < s.engine.maxTrackedTokens) newSeries[t] = pts;
+  const hist = Object.fromEntries(Object.entries(newSeries).map(([t, pts]) => [t, pts.map(([, price, liq]) => ({ price, liq }))]));
 
   // --- manage open positions
   for (const p of open) {
@@ -386,21 +482,27 @@ async function runCycle(env) {
     if (!sn) continue;
     const f = flowOf(sn);
     let q;
-    try { q = await sellQuote(net, env, s, sn, p.decimals, p.tokens); } catch (e) { ev(`⚠️ could not quote ${p.symbol}: ${e.message}`); continue; }
-    const d = exitDecision(p, sn, f, q.ok, now, s.exits);
+    try { q = await sellQuote(net, env, s, sn, p.decimals, p.tokens); }
+    catch (e) { if (e instanceof BudgetError) break; throw e; }
     p.last_price = sn.price;
+    if (q.state === "ok") { p.exit_value = q.usd; p.exit_value_ts = now; }
+    else if (q.state === "no_route") { p.exit_value = 0; p.exit_value_ts = now; }
+    // quote source down: we cannot price a sale, so no exit is simulated this run (a real bot couldn't sell blind either)
+    const d = q.state === "unavailable" ? null : exitDecision(p, sn, f, q.ok, now, s.exits);
     if (d) {
       const [frac, reason] = d;
       const full = frac >= 0.999, sold = full ? p.tokens : p.tokens * frac;
       const proceeds = q.ok ? q.usd * (sold / p.tokens) : 0; // smaller partial sells have less impact: conservative
       const fee = s.engine.networkFeeUsd;
-      p.realized += proceeds; p.fees += fee; p.tokens -= sold; cash += proceeds - fee;
+      p.realized += proceeds; p.fees += fee; cash += proceeds - fee;
+      if (q.ok) p.exit_value = q.usd * ((p.tokens - sold) / p.tokens);
+      p.tokens -= sold;
       writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES (?, ?, 'sell', ?, ?, ?, ?, ?)").bind(p.id, now, proceeds, sn.price, q.impact, fee, reason));
       if (full || p.tokens <= 0) {
         const pnl = p.realized - p.cost_usd - p.fees;
         realizedToday += pnl; consec = pnl <= 0 ? consec + 1 : 0;
-        writes.push(db.prepare("UPDATE positions SET closed_at=?, tokens=0, realized=?, fees=?, net_pnl=?, exit_reason=?, peak=?, trough=?, last_price=? WHERE id=?")
-          .bind(now, p.realized, p.fees, pnl, reason, p.peak, p.trough, sn.price, p.id));
+        writes.push(db.prepare("UPDATE positions SET closed_at=?, tokens=0, realized=?, fees=?, net_pnl=?, exit_reason=?, peak=?, trough=?, last_price=?, exit_value=0, exit_value_ts=? WHERE id=?")
+          .bind(now, p.realized, p.fees, pnl, reason, p.peak, p.trough, sn.price, now, p.id));
         p.closed = true;
         ev(`${pnl > 0 ? "✅" : "🔴"} CLOSE ${p.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)} — ${reason}`);
         if (reason.startsWith("EMERGENCY")) writes.push(buryStmt(db, p.token, p.symbol, [reason], now));
@@ -408,15 +510,16 @@ async function runCycle(env) {
       }
       ev(`💰 PARTIAL ${p.symbol} +$${proceeds.toFixed(2)} — ${reason}`);
     }
-    writes.push(db.prepare("UPDATE positions SET tokens=?, realized=?, fees=?, tp_hits=?, peak=?, trough=?, last_price=?, last_mom=? WHERE id=?")
-      .bind(p.tokens, p.realized, p.fees, p.tp_hits, p.peak, p.trough, sn.price, p.last_mom, p.id));
+    writes.push(db.prepare("UPDATE positions SET tokens=?, realized=?, fees=?, tp_hits=?, peak=?, trough=?, last_price=?, last_mom=?, exit_value=?, exit_value_ts=? WHERE id=?")
+      .bind(p.tokens, p.realized, p.fees, p.tp_hits, p.peak, p.trough, sn.price, p.last_mom, p.exit_value ?? null, p.exit_value_ts ?? null, p.id));
   }
   const stillOpen = open.filter((p) => !p.closed);
-  const equity = cash + stillOpen.reduce((a, p) => a + p.tokens * (p.last_price || p.entry_price), 0);
+  // value open trades at what they could actually be SOLD for (executable quote), not the chart price
+  const equity = cash + stillOpen.reduce((a, p) => a + positionValue(p, now, s).value, 0);
   peak = Math.max(peak, equity);
   const st = { killed: !!kv.killed, realizedToday, consecLosses: consec, equity, peak, cash };
   const halt = haltReason(st, s.risk);
-  let rejected = 0, signals = 0;
+  let rejected = 0, signals = 0, unverified = 0;
 
   // --- look for entries
   if (halt) ev(`⛔ entries halted: ${halt}`);
@@ -434,8 +537,10 @@ async function runCycle(env) {
     for (const c of needCheck) {
       try {
         cache[c.token] = await onchainFacts(net, env, s, c);
-        writes.push(db.prepare("INSERT INTO seccache (token, ts, facts) VALUES (?, ?, ?) ON CONFLICT(token) DO UPDATE SET ts=excluded.ts, facts=excluded.facts").bind(c.token, now, JSON.stringify(cache[c.token])));
-      } catch (e) { if (String(e).includes("budget")) break; }
+        // a check whose sell probe could not run is used once but not cached, so it is retried next run
+        if (cache[c.token].sellOk !== null)
+          writes.push(db.prepare("INSERT INTO seccache (token, ts, facts) VALUES (?, ?, ?) ON CONFLICT(token) DO UPDATE SET ts=excluded.ts, facts=excluded.facts").bind(c.token, now, JSON.stringify(cache[c.token])));
+      } catch (e) { if (e instanceof BudgetError) break; }
     }
     const setups = [];
     for (const c of live) {
@@ -444,6 +549,7 @@ async function runCycle(env) {
       const sec = security(c, facts, s.safety);
       if (!sec.passed) {
         rejected++;
+        if (facts.sellOk === null) unverified++;
         const perm = sec.fails.filter((r) => !TRANSIENT.some((t) => r.startsWith(t)));
         if (perm.length) writes.push(buryStmt(db, c.token, c.symbol, perm, now));
         continue;
@@ -472,7 +578,7 @@ async function runCycle(env) {
       const { total, comp } = scoreOf(c, x.sec, x.f, x.stc, x.lt, regime, rtCost, hit.r.conf);
       comp.roundTripCostPct = Math.round(rtCost * 100) / 100;
       const outcome = total >= s.engine.minScore ? "signal" : "watch";
-      let detail = { comp, reasons: hit.r.reasons, lifecycle: x.life };
+      let detail = { comp, reasons: hit.r.reasons, lifecycle: x.life, price: c.price, liq: c.liq };
       if (outcome === "signal") {
         signals++;
         const sig = { stop: hit.r.stop, target: hit.r.target, rtCost };
@@ -483,9 +589,10 @@ async function runCycle(env) {
           const tokens = bq.tokens * scale, fee = s.engine.networkFeeUsd;
           const entry = a.size / tokens;
           cash -= a.size + fee;
-          const res = await db.prepare("INSERT INTO positions (token, symbol, strategy, decimals, opened_at, entry_price, tokens, cost_usd, entry_liq, score, components, regime, peak, trough, last_price, fees, last_mom) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-            .bind(c.token, c.symbol, hit.name, facts.decimals, now, entry, tokens, a.size, c.liq, total, JSON.stringify(comp), regime, c.price, c.price, c.price, fee, now).run();
-          writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES (?, ?, 'buy', ?, ?, ?, ?, ?)").bind(res.meta.last_row_id, now, a.size, entry, bq.impact, fee, hit.name));
+          // position + fill go into the same atomic batch as the cash update (no half-recorded trades)
+          writes.push(db.prepare("INSERT INTO positions (token, symbol, strategy, decimals, opened_at, entry_price, tokens, cost_usd, entry_liq, score, components, regime, peak, trough, last_price, fees, last_mom, exit_value, exit_value_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(c.token, c.symbol, hit.name, facts.decimals, now, entry, tokens, a.size, c.liq, total, JSON.stringify(comp), regime, c.price, c.price, c.price, fee, now, sq.usd * scale, now));
+          writes.push(db.prepare("INSERT INTO fills (position_id, ts, side, usd, price, impact, fee, reason) VALUES ((SELECT MAX(id) FROM positions WHERE token = ? AND closed_at IS NULL), ?, 'buy', ?, ?, ?, ?, ?)").bind(c.token, now, a.size, entry, bq.impact, fee, hit.name));
           stillOpen.push({ token: c.token });
           detail.bought = a.size;
           ev(`🟢 BUY ${c.symbol} $${a.size.toFixed(2)} via ${hit.name} (score ${total}) — ${hit.r.reasons.slice(0, 3).join("; ")}`);
@@ -495,17 +602,32 @@ async function runCycle(env) {
     }
   }
 
-  const summary = { ts: now, regime, scanned: list.length, watch: watch.length, rejected, signals, subrequests: net.used, solPrice, halt };
+  // housekeeping: keep decisions for analysis (age-based, hourly), cap the activity feed
+  if (new Date(now).getUTCMinutes() === 0) writes.push(db.prepare("DELETE FROM decisions WHERE ts < ?").bind(now - s.engine.decisionsKeepDays * 86400000));
   for (const t of events) writes.push(db.prepare("INSERT INTO events (ts, text) VALUES (?, ?)").bind(now, t));
-  writes.push(
-    putKv(db, "cash", cash), putKv(db, "peak", peak), putKv(db, "day", day), putKv(db, "realizedToday", realizedToday),
-    putKv(db, "consecLosses", consec), putKv(db, "watch", watch.filter((t) => !stillOpen.some((p) => p.token === t)).slice(0, s.engine.watchlistSize)),
-    putKv(db, "solHist", solHist), putKv(db, "last", summary),
-    db.prepare("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - 300"),
-    db.prepare("DELETE FROM decisions WHERE id <= (SELECT MAX(id) FROM decisions) - 1500"),
-  );
-  await db.batch(writes);
-  return { ...summary, events };
+  writes.push(db.prepare("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - ?").bind(s.engine.eventsKeep));
+  writes.push(putKv(db, "series", newSeries));
+
+  const summary = { ts: now, regime, scanned: list.length, watch: watch.length, rejected, unverified, signals, subrequests: net.used, solPrice, halt };
+  const state = {
+    cash, peak, day, realizedToday, consecLosses: consec, solHist, last: summary, health, d1,
+    watch: watch.filter((t) => !stillOpen.some((p) => p.token === t)).slice(0, s.engine.watchlistSize),
+  };
+  // everything above is written in ONE batch (a D1 transaction): a failure leaves the account unchanged
+  const results = await db.batch([...writes, putKv(db, "state", state)]);
+  const w = results.reduce((a, r) => a + (r.meta?.rows_written ?? 0), 0), rd = results.reduce((a, r) => a + (r.meta?.rows_read ?? 0), 0);
+  d1.written += w; d1.read += rd; d1.lastRunWritten = w;
+  await putKv(db, "state", state).run(); // record the usage counter (1 extra row)
+  return { ...summary, events, d1RowsWrittenThisRun: w };
+}
+
+// What an open position is worth: the latest executable sell quote if fresh, else the chart price (flagged).
+function positionValue(p, now, s) {
+  const chart = p.tokens * (p.last_price || p.entry_price);
+  if (p.exit_value != null && p.exit_value_ts && now - p.exit_value_ts <= s.engine.exitQuoteStaleMin * 60000)
+    return { value: p.exit_value, basis: "sell quote", chart };
+  if (p.exit_value != null) return { value: Math.min(p.exit_value, chart), basis: "stale sell quote", chart };
+  return { value: chart, basis: "chart price (no quote)", chart };
 }
 
 function buryStmt(db, token, symbol, reasons, now) {
@@ -532,6 +654,34 @@ const groupStats = (rows, key) => {
   return Object.fromEntries(Object.entries(g).map(([k, v]) => [k, stats(v)]));
 };
 
+const SOURCES = {
+  dexscreener: "DEX Screener (discovery & prices)",
+  jupiter_quote: "Jupiter swap quotes (executable prices)",
+  jupiter_price: "Jupiter price (SOL trend)",
+  solana_rpc: "Solana RPC (on-chain safety checks)",
+};
+function plainError(m) {
+  if (/HTTP 40[13]/.test(m)) return "refused: needs an API key (or the key is wrong)";
+  if (/HTTP 429/.test(m)) return "rate-limited: too many requests, slowing down";
+  if (/HTTP 5\d\d/.test(m)) return "the service is having problems on its end";
+  if (/Network connection|lookup address|fetch failed|timed? ?out/i.test(m)) return "can't connect to the service";
+  if (/bad JSON/.test(m)) return "sent back something unreadable";
+  return m.slice(0, 90);
+}
+// ✅ working  ⚠️ recently failing  ❌ not working  ⏸️ not used yet. Nothing is shown as working unless it actually answered.
+function healthReport(h, env, now) {
+  return Object.entries(SOURCES).map(([k, label]) => {
+    const x = h[k] || {};
+    let status = "idle";
+    if (x.ok && (!x.err || x.ok > x.err)) status = now - x.ok < 10 * 60000 ? "ok" : "stale";
+    if (x.err && (!x.ok || x.err > x.ok)) status = x.fails >= 3 || !x.ok ? "down" : "degraded";
+    let note = x.msg && status !== "ok" ? plainError(x.msg) : "";
+    if (k.startsWith("jupiter") && !env.JUPITER_API_KEY) note = (note ? note + " · " : "") + "no JUPITER_API_KEY set (keyless access is slow or refused)";
+    if (k === "solana_rpc" && !env.SOLANA_RPC_URL) note = (note ? note + " · " : "") + "using the public Solana RPC (heavily rate-limited)";
+    return { key: k, label, status, lastOk: x.ok || null, lastErr: x.err || null, fails: x.fails || 0, calls: x.calls || 0, note };
+  });
+}
+
 async function stateJson(env) {
   const db = env.DB, s = settings(env);
   await ensureSchema(db);
@@ -544,12 +694,20 @@ async function stateJson(env) {
     db.prepare("SELECT ts, text FROM events ORDER BY id DESC LIMIT 80").all(),
     db.prepare("SELECT ts, token, symbol, outcome, strategy, score, details FROM decisions ORDER BY id DESC LIMIT 40").all(),
   ]);
-  const cash = kv.cash ?? s.risk.startingCapital;
-  const openRows = open.results.map((p) => ({ ...p, value: p.tokens * (p.last_price || p.entry_price), gainPct: ((p.last_price || p.entry_price) / p.entry_price - 1) * 100 }));
+  const S = kv.state || {}, now = Date.now();
+  const cash = S.cash ?? s.risk.startingCapital;
+  const openRows = open.results.map((p) => {
+    const v = positionValue(p, now, s);
+    return { ...p, value: v.value, chartValue: v.chart, basis: v.basis, gainPct: ((p.realized + v.value) / p.cost_usd - 1) * 100 }; // total return incl. partial sells, at executable value
+  });
   const equity = cash + openRows.reduce((a, p) => a + p.value, 0);
+  const today = new Date(now).toISOString().slice(0, 10);
   return {
-    mode: "PAPER", killed: !!kv.killed, last: kv.last || null, cash, equity, start: s.risk.startingCapital,
-    realizedToday: kv.realizedToday ?? 0, open: openRows, recent: recent.results,
+    mode: "PAPER", killed: !!kv.killed, last: S.last || null, cash, equity, start: s.risk.startingCapital,
+    realizedToday: S.day === today ? S.realizedToday ?? 0 : 0, open: openRows, recent: recent.results,
+    health: healthReport(S.health || {}, env, now),
+    d1: { ...(S.d1?.day === today ? S.d1 : { written: 0 }), limit: s.engine.d1DailyWriteLimit },
+    controlsLocked: !env.ACCESS_KEY, schema: kv.schema ?? 0,
     stats: stats(closed.results), byStrategy: groupStats(closed.results, (r) => r.strategy),
     byExit: groupStats(closed.results, (r) => (r.exit_reason || "").split(" (")[0].split(":")[0].replace(/ \+\d+%$/, "")),
     graveyard: grave.results.map((g) => ({ ...g, reasons: JSON.parse(g.reasons) })),
@@ -602,6 +760,8 @@ export default {
       if (u.pathname === "/api/state") return J(await stateJson(env));
       if (req.method !== "POST") return J({ error: "not found" }, 404);
       if (u.pathname === "/api/run") return J(await runCycle(env));
+      if ((u.pathname === "/api/reset" || u.pathname === "/api/resume") && !env.ACCESS_KEY)
+        return J({ error: "For safety, Reset and Resume need a password. Add a Secret named ACCESS_KEY in Cloudflare (Worker → Settings → Variables and Secrets), deploy, then unlock the dashboard with it." }, 403);
       if (u.pathname === "/api/kill" || u.pathname === "/api/resume") {
         await ensureSchema(env.DB);
         const killed = u.pathname === "/api/kill";
@@ -609,7 +769,10 @@ export default {
         return J({ killed });
       }
       if (u.pathname === "/api/reset") {
-        await env.DB.batch(["positions", "fills", "decisions", "events", "kv"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+        await ensureSchema(env.DB);
+        await env.DB.batch([...["positions", "fills", "decisions", "events"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+          env.DB.prepare("DELETE FROM kv WHERE k NOT IN ('schema', 'killed')"),
+          env.DB.prepare("INSERT INTO events (ts, text) VALUES (?, ?)").bind(Date.now(), "🔄 paper account reset to starting capital")]);
         return J({ reset: true });
       }
       return J({ error: "not found" }, 404);
@@ -666,6 +829,14 @@ function tab(){const h=location.hash.slice(1)||'home';document.querySelectorAll(
 document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+h))}
 addEventListener('hashchange',tab);tab();
 async function post(p,confirmMsg){if(confirmMsg&&!confirm(confirmMsg))return;const r=await fetch(p,{method:'POST',headers:H()});const j=await r.json();if(j.error)alert(j.error);load()}
+const ICON={ok:'✅',degraded:'⚠️',down:'❌',stale:'⚠️',idle:'⏸️'};
+const WORD={ok:'working',degraded:'failing sometimes',down:'not working',stale:'no recent answer',idle:'not used yet'};
+function healthCard(d){const bad=d.health.some(h=>h.status==='down'||h.status==='degraded');
+ const pct=Math.min(100,Math.round(100*(d.d1.written||0)/d.d1.limit));
+ return '<div class="card"><div class="k" style="margin-bottom:4px">Data sources '+(bad?'<span class="down">— problems</span>':'')+'</div>'
+ +d.health.map(h=>'<div class="row sm"><div>'+ICON[h.status]+' '+esc(h.label)+(h.note?'<br><span class="mute">'+esc(h.note)+'</span>':'')+'</div><span class="'+(h.status==='ok'?'up':h.status==='idle'?'mute':'down')+'">'+WORD[h.status]+'</span></div>').join('')
+ +'<div class="row sm"><div>🗄️ Database writes today<div class="bar"><i style="width:'+pct+'%;background:'+(pct>80?'var(--down)':'var(--accent)')+'"></i></div></div><span class="mute">'+(d.d1.written||0).toLocaleString()+' / '+d.d1.limit.toLocaleString()+'</span></div>'
+ +(d.controlsLocked?'<div class="warn sm" style="margin-top:6px">🔓 No password set: Reset and Resume are disabled. Add an ACCESS_KEY secret to enable them.</div>':'')+'</div>'}
 async function load(){
  let d;try{const r=await fetch('/api/state',{headers:H()});d=await r.json();if(d.error)throw new Error(d.error);$('err').style.display='none'}
  catch(e){if(/access key/.test(e.message)){$('err').style.display='none';$('home').innerHTML='<div class="card"><div class="k">Enter your password (the ACCESS_KEY secret you set in Cloudflare)</div><input id="pw" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;font:inherit;padding:11px;margin:10px 0;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)"><div class="btns"><button onclick="login()">Unlock</button></div>'+(KEY?'<div class="down sm" style="margin-top:8px">That password didn\\'t match. Capitals and symbols count.</div>':'')+'</div>';location.hash='#home';return}
@@ -682,12 +853,13 @@ async function load(){
   <div class="card"><div class="k">Last scan</div><div class="v" style="font-size:16px">\${ago(l.ts)}</div><div class="k">\${l.scanned??0} tokens · \${l.subrequests??0} calls</div></div>
  </div>
  \${l.halt?'<div class="card warn">⛔ '+esc(l.halt)+'</div>':''}
+ \${healthCard(d)}
  <div class="btns"><button onclick="post('/api/run')">▶ Scan now</button>
  \${d.killed?'<button class="ghost" onclick="post(\\'/api/resume\\')">Resume</button>':'<button class="red" onclick="post(\\'/api/kill\\',\\'Stop all new entries?\\')">⛔ Kill switch</button>'}</div>
  <div class="card"><div class="k" style="margin-bottom:4px">Activity</div>\${d.events.slice(0,25).map(e=>'<div class="row sm"><span>'+esc(e.text)+'</span><span class="mute">'+ago(e.ts)+'</span></div>').join('')||'<div class="mute sm">Nothing yet — the bot runs every minute once the Cron Trigger is set.</div>'}</div>
  <div class="mute sm" style="margin:14px 2px">Paper money only. Not financial advice. <a href="#" onclick="post('/api/reset','Erase all paper trades and start over?');return false" class="mute">Reset paper account</a></div>\`;
  $('pos').innerHTML='<div class="card"><div class="k">Open</div>'+(d.open.map(p=>\`<div class="row"><div><b>\${esc(p.symbol)}</b> <span class="mute sm">\${esc(p.strategy)}</span><br><code>\${esc(p.token)}</code></div>
-  <div style="text-align:right"><b class="\${cls(p.gainPct)}">\${p.gainPct.toFixed(1)}%</b><br><span class="sm">\${usd(p.value)} / \${usd(p.cost_usd)}</span></div></div>\`).join('')||'<div class="mute sm">No open trades</div>')+'</div>'
+  <div style="text-align:right"><b class="\${cls(p.gainPct)}">\${p.gainPct.toFixed(1)}%</b><br><span class="sm">\${usd(p.value)} / \${usd(p.cost_usd)}</span><br><span class="sm \${p.basis==='sell quote'?'mute':'warn'}">\${esc(p.basis)}</span></div></div>\`).join('')||'<div class="mute sm">No open trades</div>')+'</div>'
   +'<div class="card"><div class="k">Closed</div>'+(d.recent.map(p=>\`<div class="row"><div><b>\${esc(p.symbol)}</b> <span class="mute sm">\${esc(p.strategy)}</span><br><span class="sm mute">\${esc(p.exit_reason)}</span></div>
   <div style="text-align:right"><b class="\${cls(p.net_pnl)}">\${sgn(p.net_pnl)}</b><br><span class="sm mute">\${ago(p.closed_at)}</span></div></div>\`).join('')||'<div class="mute sm">None yet</div>')+'</div>';
  $('scan').innerHTML='<div class="card"><div class="k">Latest scored setups (passed safety + a strategy)</div>'+(d.decisions.map(x=>{const c=x.details.comp||{};return \`<div class="row"><div><b>\${esc(x.symbol)}</b> <span class="sm \${x.outcome==='bought'?'up':x.outcome==='signal'?'warn':'mute'}">\${esc(x.outcome)}</span><br>

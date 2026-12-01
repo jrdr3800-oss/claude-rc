@@ -36,12 +36,18 @@ Cloudflare sometimes renames menu items. If a name below doesn't match exactly, 
 
 | Name | What it does |
 |---|---|
+| `JUPITER_API_KEY` | **Strongly recommended.** Jupiter retired its free keyless endpoint. Get a free key at portal.jup.ag and add it as a **Secret**. Without it, price quotes are slow or refused, and the dashboard's Data sources card will say so. |
 | `SOLANA_RPC_URL` | A faster Solana connection, e.g. a free Helius URL. **Add it as a Secret**, because it contains your key. |
 | `SETTINGS` | JSON overrides, e.g. `{"risk":{"maxTradeUsd":20},"engine":{"minScore":70}}` |
 
 All the defaults are at the top of `worker.js` (`DEFAULTS`).
 
 ## Good to know
+
+- **Data sources card** (Command tab): ✅ working · ⚠️ failing sometimes · ❌ not working · ⏸️ not used yet.
+  When a price source is down, the bot does **not** treat coins as honeypots and does **not** force-sell open
+  trades. It waits until it can get a real quote. It also shows today's database writes against the free limit.
+- **Password:** Reset and Resume only work when an `ACCESS_KEY` secret is set. Scan now and the Kill switch always work.
 
 - **Free plan limits.** Each run uses at most about 45 outside calls (the free plan allows 50). If the logs
   (Worker → **Logs**) show "exceeded CPU" errors, the $5/month Workers Paid plan fixes that.

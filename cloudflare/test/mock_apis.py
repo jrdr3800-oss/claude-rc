@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from meme_hunter.data.market import SimMarket, amm_quote  # noqa: E402
 
 M = SimMarket(seed=int(sys.argv[2]) if len(sys.argv) > 2 else 7)
+MODE = {"jupiter": "up"}  # "up" | "down" (401 like the retired keyless endpoint) — switch via GET /__mode?jupiter=down
 USDC = "EPjFWdd5AufqSSqeM2qJxB4fTB1vHbuyTbYf7hqx8f1v"
 SOL = "So11111111111111111111111111111111111111112"
 
@@ -46,6 +47,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/__mode":
+            MODE.update(q)
+            return self.send(MODE)
+        if u.path in ("/price/v3", "/swap/v1/quote") and MODE["jupiter"] == "down":
+            return self.send({"error": "Unauthorized: API key required"}, 401)
         if u.path == "/token-profiles/latest/v1":
             M.step()
             return self.send([{"chainId": "solana", "tokenAddress": a} for a in list(M.tokens)[-30:]])
