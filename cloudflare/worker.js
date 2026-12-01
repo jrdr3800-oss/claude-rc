@@ -562,7 +562,11 @@ async function stateJson(env) {
 function authorized(req, env) {
   if (!env.ACCESS_KEY) return true;
   const u = new URL(req.url);
-  return u.searchParams.get("key") === env.ACCESS_KEY || req.headers.get("x-key") === env.ACCESS_KEY;
+  const want = String(env.ACCESS_KEY).trim();
+  let got = req.headers.get("x-key") ?? u.searchParams.get("key") ?? "";
+  try { got = decodeURIComponent(got); } catch (e) {}
+  got = got.trim();
+  return got === want;
 }
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -650,7 +654,9 @@ nav a.on{color:var(--accent)}section{display:none}section.on{display:block}
 <script>
 const qs=new URLSearchParams(location.search);let KEY=qs.get('key');
 try{if(KEY)localStorage.setItem('mhkey',KEY);else KEY=localStorage.getItem('mhkey')}catch(e){}
-const H=()=>KEY?{'x-key':KEY}:{};
+if(qs.get('key'))history.replaceState(null,'',location.pathname+location.hash);
+const H=()=>KEY?{'x-key':encodeURIComponent(KEY)}:{};
+function login(){const k=$('pw').value.trim();if(!k)return;KEY=k;try{localStorage.setItem('mhkey',k)}catch(e){}load()}
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const usd=(x)=>(x<0?'-':'')+'$'+Math.abs(+x||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -662,7 +668,8 @@ addEventListener('hashchange',tab);tab();
 async function post(p,confirmMsg){if(confirmMsg&&!confirm(confirmMsg))return;const r=await fetch(p,{method:'POST',headers:H()});const j=await r.json();if(j.error)alert(j.error);load()}
 async function load(){
  let d;try{const r=await fetch('/api/state',{headers:H()});d=await r.json();if(d.error)throw new Error(d.error);$('err').style.display='none'}
- catch(e){$('err').textContent=e.message;$('err').style.display='block';return}
+ catch(e){if(/access key/.test(e.message)){$('err').style.display='none';$('home').innerHTML='<div class="card"><div class="k">Enter your password (the ACCESS_KEY secret you set in Cloudflare)</div><input id="pw" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;font:inherit;padding:11px;margin:10px 0;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)"><div class="btns"><button onclick="login()">Unlock</button></div>'+(KEY?'<div class="down sm" style="margin-top:8px">That password didn\\'t match. Capitals and symbols count.</div>':'')+'</div>';location.hash='#home';return}
+ $('err').textContent=e.message;$('err').style.display='block';return}
  const l=d.last||{};const pnl=d.equity-d.start;
  $('mode').textContent=d.killed?'⛔ STOPPED':'PAPER · '+(l.regime||'—');
  $('home').innerHTML=\`
