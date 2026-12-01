@@ -56,7 +56,20 @@ All the defaults are at the top of `worker.js` (`DEFAULTS`).
 - **Kill switch** on the dashboard stops new buys (open trades are still managed). **Reset paper account**
   wipes trades and starts over at $1,000.
 - **Adding a strategy** (for example from a video): add an entry to the `STRATEGIES` list in `worker.js`,
-  paste the file again, and deploy. Its results then show up separately under **Stats → By strategy**.
+  paste the file again, and deploy. Its results then show up separately under **Vault → Strategy performance**.
+
+## Dashboard
+
+Five tabs: **Command** (status, portfolio, risk meter, kill switch), **Hunter** (token cards with filters),
+**Trade** (charts with entry/stop/take-profit lines, manual paper exits), **Intel** (security, holders,
+liquidity, signals, pass/fail reasons) and **Vault** (performance from stored trades only).
+Anything the bot does not collect yet (bonding-curve %, creator wallets, unique buyers) is marked ◌ instead of guessed.
+
+The dashboard source is `dashboard.html`. After editing it, run `python3 build_page.py` to embed it into
+`worker.js`, which stays a single file you can paste.
+
+API (all read-only except where noted): `GET /api/state`, `/api/scan`, `/api/trades`, `/api/token?t=<mint>`;
+`POST /api/run`, `/api/kill`, `/api/resume`, `/api/reset`, `/api/close?id=<position>&frac=<0..1>` (manual paper exit).
 
 ## Local testing (developers)
 
@@ -65,4 +78,5 @@ npm install
 python3 test/mock_apis.py 9911 &          # fake DEX Screener/Jupiter/RPC built on the Python simulator
 cp .dev.vars.test .dev.vars && npx wrangler dev --port 8799 --test-scheduled
 curl -X POST "http://127.0.0.1:8799/api/run?key=testkey"
+node test/ui_e2e.cjs http://127.0.0.1:8799 testkey /tmp/shots   # clicks every control on an iPhone-sized screen
 ```

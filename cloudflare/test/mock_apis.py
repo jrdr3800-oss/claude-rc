@@ -23,7 +23,9 @@ SOL = "So11111111111111111111111111111111111111112"
 def pair_json(t):
     s = M._snap(t)
     return {
-        "chainId": "solana", "dexId": "simdex", "pairAddress": s.pair_address, "priceUsd": str(s.price_usd),
+        "chainId": "solana", "dexId": ["pumpswap", "pumpfun", "raydium"][int(t.address[3:6]) % 3], "pairAddress": s.pair_address, "priceUsd": str(s.price_usd),
+        "info": {"imageUrl": f"http://127.0.0.1:9911/img/{s.symbol}.svg"} if int(t.address[3:6]) % 4 else {},
+        "url": f"https://dexscreener.com/solana/{s.pair_address}",
         "baseToken": {"address": s.token_address, "symbol": s.symbol, "name": s.name},
         "liquidity": {"usd": s.liquidity_usd}, "marketCap": s.market_cap_usd,
         "pairCreatedAt": int(time.time() * 1000 - len(t.history) * 20_000),
@@ -47,6 +49,12 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path.startswith("/img/"):
+            hue = sum(map(ord, u.path)) % 360
+            body = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="hsl({hue},70%,45%)"/>'
+                    f'<circle cx="32" cy="32" r="16" fill="hsl({(hue + 150) % 360},80%,65%)"/></svg>').encode()
+            self.send_response(200); self.send_header("content-type", "image/svg+xml"); self.send_header("content-length", str(len(body))); self.end_headers()
+            return self.wfile.write(body)
         if u.path == "/__mode":
             MODE.update(q)
             return self.send(MODE)
