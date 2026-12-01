@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.db
+KILL_SWITCH
+.pytest_cache/
+my_settings.json
