@@ -1,5 +1,5 @@
 """Local stand-in for DEX Screener + Jupiter + Solana RPC, backed by the Python SimMarket.
-Lets the Worker be tested end-to-end without internet. Each /token-profiles call advances the market one tick.
+Lets the Worker be tested end-to-end without internet. Each price poll (/tokens/v1) advances the market one tick.
 
   python3 cloudflare/test/mock_apis.py 8787x   (port, default 9911)
 """
@@ -58,15 +58,20 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/__mode":
             MODE.update(q)
             return self.send(MODE)
+        if MODE.get("dex") == "429" and (u.path.startswith("/token-") or u.path.startswith("/tokens/")):
+            MODE["dex_hits"] = int(MODE.get("dex_hits", 0)) + 1
+            return self.send({"error": "rate limited"}, 429)
         if u.path in ("/price/v3", "/swap/v1/quote") and MODE["jupiter"] == "down":
             return self.send({"error": "Unauthorized: API key required"}, 401)
         if u.path == "/token-profiles/latest/v1":
-            M.step()
             return self.send([{"chainId": "solana", "tokenAddress": a} for a in list(M.tokens)[-30:]])
         if u.path.startswith("/token-boosts/"):
             return self.send([{"chainId": "solana", "tokenAddress": a} for a in list(M.tokens)[:20]])
         m = re.match(r"/tokens/v1/solana/(.+)", u.path)
         if m:
+            # the market moves on its own: one tick per price poll (the bot polls prices every run)
+            if not hasattr(H, "last_step") or time.time() - H.last_step > 0.05:
+                M.step(); H.last_step = time.time()
             return self.send([pair_json(M.tokens[a]) for a in m.group(1).split(",") if a in M.tokens])
         if u.path == "/price/v3":
             return self.send({SOL: {"usdPrice": 150 * (1 + M.sol_trend * 0.3 * M.tick)}})

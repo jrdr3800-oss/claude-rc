@@ -40,7 +40,7 @@ const DEFAULTS = {
     minScore: 65, networkFeeUsd: 0.01, watchlistSize: 120, securityTtlMin: 30,
     maxSecurityChecksPerRun: 5, maxEntryQuotesPerRun: 4, subrequestBudget: 45, slippageBps: 300,
     historyPoints: 60, maxTrackedTokens: 80, decisionsKeepDays: 14, eventsKeep: 300,
-    lockSeconds: 55, d1DailyWriteLimit: 100000, exitQuoteStaleMin: 5, jupiterMinGapMs: null,
+    discoverEveryMin: 5, lockSeconds: 55, d1DailyWriteLimit: 100000, exitQuoteStaleMin: 5, jupiterMinGapMs: null,
   },
 };
 const SCHEMA_VERSION = 3;
@@ -91,6 +91,7 @@ class Net {
     if (!r.ok) {
       const body = await r.text().catch(() => "");
       const err = new HttpError(r.status, url, body);
+      if (r.status === 429) this.limited = { ...(this.limited || {}), [src]: true };
       // a "no route" answer is the source working correctly, not an outage
       this.mark(src, isNoRoute(err), err.message);
       throw err;
@@ -129,6 +130,7 @@ function parsePair(p, now) {
 async function discover(net, env) {
   const found = [];
   for (const path of ["/token-profiles/latest/v1", "/token-boosts/latest/v1", "/token-boosts/top/v1"]) {
+    if (net.limited?.dexscreener) break; // told to slow down: stop asking this run
     try {
       for (const r of await net.json(DEX(env) + path, undefined, "dexscreener")) if (r.chainId === "solana" && r.tokenAddress) found.push(r.tokenAddress);
     } catch (e) { if (e instanceof BudgetError) throw e; /* one feed failing is fine; health records it */ }
@@ -139,6 +141,7 @@ async function discover(net, env) {
 async function snapshots(net, env, addrs, now) {
   const best = {};
   for (let i = 0; i < addrs.length; i += 30) {
+    if (net.limited?.dexscreener) break;
     let pairs = [];
     try { pairs = await net.json(`${DEX(env)}/tokens/v1/solana/${addrs.slice(i, i + 30).join(",")}`, undefined, "dexscreener"); }
     catch (e) { if (e instanceof BudgetError) throw e; continue; }
@@ -460,11 +463,25 @@ async function cycleBody(env, db, s, now) {
 
   const open = (await db.prepare("SELECT * FROM positions WHERE closed_at IS NULL").all()).results;
 
-  // discovery + watchlist
-  const fresh = await discover(net, env);
+  // discovery + watchlist. DEX Screener rate-limits by IP and Cloudflare Workers share IPs, so:
+  // new-token feeds are read every few minutes (prices still every run), and a 429 pauses DEX Screener for a while.
+  const backoffUntil = S.dexBackoffUntil || 0, backingOff = now < backoffUntil;
+  const discoverDue = !backingOff && (!S.watch?.length || now - (S.discoverAt || 0) >= s.engine.discoverEveryMin * 60000);
+  const fresh = discoverDue ? await discover(net, env) : [];
+  let discoverAt = discoverDue && !net.limited?.dexscreener ? now : S.discoverAt || 0;
   let watch = [...new Set([...fresh, ...(S.watch || [])])].slice(0, s.engine.watchlistSize);
   watch = [...new Set([...open.map((p) => p.token), ...watch])];
-  const snaps = await snapshots(net, env, watch, now);
+  // while backing off, only price the open positions (one small request) so exits keep working
+  const snaps = await snapshots(net, env, backingOff ? open.map((p) => p.token) : watch, now);
+  let dexBackoffUntil = backoffUntil, dexStrikes = backingOff ? S.dexStrikes || 0 : 0;
+  if (backingOff) {
+    // the small open-position probe never extends the pause; if it got through, the pause ends early
+    if (!net.limited?.dexscreener && open.length && Object.keys(snaps).length) { dexBackoffUntil = 0; dexStrikes = 0; ev("▶️ DEX Screener answering again"); }
+  } else if (net.limited?.dexscreener) {
+    dexStrikes = (S.dexStrikes || 0) + 1;
+    dexBackoffUntil = now + Math.min(10, 2 * dexStrikes) * 60000;
+    ev(`⏸️ DEX Screener asked us to slow down; pausing it for ${Math.min(10, 2 * dexStrikes)} min`);
+  }
   const list = Object.values(snaps);
 
   // SOL trend from our own history (Jupiter price API)
@@ -629,7 +646,7 @@ async function cycleBody(env, db, s, now) {
 
   const summary = { ts: now, regime, scanned: list.length, watch: watch.length, rejected, unverified, signals, subrequests: net.used, solPrice, halt };
   const state = {
-    cash, peak, day, realizedToday, consecLosses: consec, solHist, last: summary, health, d1,
+    cash, peak, day, realizedToday, consecLosses: consec, solHist, last: summary, health, d1, discoverAt, dexBackoffUntil, dexStrikes,
     watch: watch.filter((t) => !stillOpen.some((p) => p.token === t)).slice(0, s.engine.watchlistSize),
   };
   // everything above is written in ONE batch (a D1 transaction): a failure leaves the account unchanged
@@ -707,8 +724,10 @@ function healthReport(h, env, now) {
     if (x.ok && (!x.err || x.ok > x.err)) status = now - x.ok < 10 * 60000 ? "ok" : "stale";
     if (x.err && (!x.ok || x.err > x.ok)) status = x.fails >= 3 || !x.ok ? "down" : "degraded";
     let note = x.msg && status !== "ok" ? plainError(x.msg) : "";
-    if (k.startsWith("jupiter") && !env.JUPITER_API_KEY) note = (note ? note + " · " : "") + "no JUPITER_API_KEY set (keyless access is slow or refused)";
-    if (k === "solana_rpc" && !env.SOLANA_RPC_URL) note = (note ? note + " · " : "") + "using the public Solana RPC (heavily rate-limited)";
+    if (k.startsWith("jupiter") && !env.JUPITER_API_KEY && status !== "ok") note = (note ? note + " · " : "") + "tip: add a free JUPITER_API_KEY";
+    if (k === "solana_rpc" && !env.SOLANA_RPC_URL && status !== "ok" && status !== "idle")
+      note = "the free public Solana server blocks Cloudflare. Fix: add a free Helius RPC URL as the SOLANA_RPC_URL secret";
+    if (k === "dexscreener" && h.__backoff && now < h.__backoff) note = `${note ? note + " · " : ""}paused until ${new Date(h.__backoff).toISOString().slice(11, 16)} UTC, retrying automatically`;
     return { key: k, label, status, lastOk: x.ok || null, lastErr: x.err || null, fails: x.fails || 0, calls: x.calls || 0, note };
   });
 }
@@ -843,7 +862,7 @@ async function stateJson(env) {
   return {
     mode: "PAPER", killed: !!kv.killed, last: S.last || null, cash, equity, start: s.risk.startingCapital,
     realizedToday: S.day === today ? S.realizedToday ?? 0 : 0, open: openRows, recent: recent.results,
-    health: healthReport(S.health || {}, env, now),
+    health: healthReport({ ...(S.health || {}), __backoff: S.dexBackoffUntil }, env, now),
     d1: { ...(S.d1?.day === today ? S.d1 : { written: 0 }), limit: s.engine.d1DailyWriteLimit },
     controlsLocked: !env.ACCESS_KEY, schema: kv.schema ?? 0,
     peak: Math.max(S.peak ?? s.risk.startingCapital, equity), consecLosses: S.consecLosses ?? 0,
