@@ -1,0 +1,30 @@
+// Page test for fix 4: node pg601.mjs <worker.mjs>
+import http from "http";
+import { createRequire } from "module"; const { chromium } = createRequire("/opt/node22/lib/node_modules/")("playwright");
+const W = (await import(new URL(process.argv[2], import.meta.url).href)).default;
+const m = new Map(); const OSHI = { async get(k, t) { const v = m.get(k); return v == null ? null : t === "json" ? JSON.parse(v) : v; }, async put(k, v) { m.set(k, String(v)); }, async delete(k) { m.delete(k); }, async list({ prefix }) { return { keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) }; } };
+const now = Date.now() / 1000;
+m.set("db", JSON.stringify({ v: 17, rev: 1, beat: now + 3600, runs: 5, trades: [], open: [], done: {}, cfg: { armed: true, eng: 1, alerts: true, v229: 1, v530: 1, feed: "book", ts: 1 } }));
+const env = { OSHI, PIN: "739215" };
+const realFetch = globalThis.fetch; globalThis.fetch = async () => new Response("{}", { status: 503 });   // the worker's own outside calls are off
+const srv = http.createServer(async (q, s) => { const body = await new Promise((r) => { let b = ""; q.on("data", (c) => (b += c)); q.on("end", () => r(b)); });
+  const req = new Request("http://127.0.0.1:" + srv.address().port + q.url, { method: q.method, headers: q.headers, body: q.method === "GET" || q.method === "HEAD" ? undefined : body });
+  const r = await W.fetch(req, env, { waitUntil() {} }); s.writeHead(r.status, Object.fromEntries(r.headers)); s.end(Buffer.from(await r.arrayBuffer())); });
+await new Promise((r) => srv.listen(0, "127.0.0.1", r)); const base = "http://127.0.0.1:" + srv.address().port;
+const trade = { coin: "ETH", side: "UP", ticker: "KXETH15M-26DEC210300-00", ask: 55, n: 8, p: 0.7, edge: 0.12, target: 1490.5, closeAt: Math.floor(now - 7200), ts: now - 7500, won: true, pnl: 3.21, tier: "classic" };
+const br = await chromium.launch(); const pg = await br.newPage({ viewport: { width: 390, height: 844 } });
+const errs = []; pg.on("pageerror", (e) => errs.push(String(e))); const toasts = [];
+await pg.route(/^(?!http:\/\/127\.0\.0\.1)/, (r) => r.abort());
+await pg.addInitScript((t) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("oshi.v2", JSON.stringify({ trades: [t], open: [], done: {} })); } }, trade);
+await pg.goto(base + "/"); await pg.waitForTimeout(6000);
+const body = await pg.evaluate(() => document.body.innerText);
+const st1 = { unsent: await pg.evaluate(() => localStorage.getItem("oshi.unsent")), cloud: JSON.parse(m.get("db")).trades.length, toast: /saved here/.test(body) };
+console.log("locked phone:", JSON.stringify({ unsentKept: !!(st1.unsent && st1.unsent.includes("KXETH15M-26DEC210300-00")), cloudTrades: st1.cloud }));
+const tok = await pg.evaluate(async () => { const r = await fetch("/api/real", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cmd: "unlock", pin: "739215" }) }); const j = await r.json(); if (j.token) localStorage.setItem("oshi.tailtok", j.token); return !!j.token; });
+await pg.waitForTimeout(9000);
+const st2 = { unsent: await pg.evaluate(() => localStorage.getItem("oshi.unsent")), cloud: JSON.parse(m.get("db")).trades.map((t) => t.ticker) };
+console.log("after PIN:", JSON.stringify({ gotKey: tok, unsentLeft: st2.unsent, cloudTrades: st2.cloud }));
+console.log("page errors:", errs.length, errs.slice(0, 3));
+const pass = !!(st1.unsent && st1.unsent.includes("KXETH15M")) && st1.cloud === 0 && tok && !st2.unsent && st2.cloud.includes("KXETH15M-26DEC210300-00") && errs.length === 0;
+console.log(pass ? "PAGE TEST PASS" : "PAGE TEST FAIL");
+await br.close(); srv.close(); globalThis.fetch = realFetch; process.exit(pass ? 0 : 1);
