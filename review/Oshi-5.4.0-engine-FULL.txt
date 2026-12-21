@@ -1,0 +1,1519 @@
+OSHI 5.4.0 — Cloudflare Worker ENGINE (server code), complete, with line numbers. Big page/icon strings removed (see PAGE files).
+
+L0001| // ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
+L0002| // │ OSHI 3.0 · Kalshi 15-minute crypto bot (BTC, ETH, SOL, XRP) · one Cloudflare Worker               │
+L0003| // └──────────────────────────────────────────────────────────────────────────────────────────────┘
+L0004| // 5.4.0: ⚡ fast looks (Workers Paid): she checks every 2 s for 48 s of each minute (was every 6 s for 44 s), so her own 💰 cash-out
+L0005| //        catches short price spikes instead of missing them between looks. Coinbase seconds are reused for 3.5 s to stay polite. Rules unchanged.
+L0006| // 5.3.3: fix — opening the page no longer switches her price feed back. The page now SHOWS the bot's setting; only a tap changes it
+L0007| // 5.3.2: paper calls capped at 69¢ (you asked). 458 paper calls: 70–74¢ made +$0.23 each for the same ~$5 risk; 40–54¢ +$1.44. Real money already stopped at 69¢
+L0008| // 5.3.1: fix — the 3/2/1-min bid marks for the Honest check now get saved (records only; calls, buys, sells unchanged)
+L0009| // 5.3.0: 🧪 Honest check (Stats): avg win vs avg loss, the win rate she needs, results by buy price, cash-outs vs holding, paper price vs the real order-book price, and a cut-loss test on her own trades.
+L0010| //        Each call now also saves the real order-book price, and each open trade saves its price at 3, 2 and 1 min left (records only).
+L0011| //        ⚡ Auto-trade every call: her calls switch to the LIVE order book (once), so the price she calls is the price real money gets in the same second,
+L0012| //        and real money copies every call (🪞 mode from 5.2.29). Real money still only trades when YOU switch it on, with your $ limits.
+L0013| //        ✨ Pro look (Settings turns it off). Her rules for picking trades are exactly like 5.2.29.
+L0014| // 5.2.29: 🪞 "Copy paper exactly" real-money mode (new default): real money buys every paper call the moment she makes it and sells the moment paper cashes out. No extra filters, no profit lock, no arena copies. Balance reads wait their turn (Kalshi allows 1 a second).
+L0015| // 5.2.26: 🏟 arena copies only buy at 45¢ or more (cheap copies kept losing the whole bet). Nothing else changed.
+L0016| // 5.2.25: ✨ new "Midnight" look + faster page (chart redraws only when something changes, Kalshi prices 1/s except the last 2 min, nothing runs in the background).
+L0017| // 5.2.24: 🔥 Every call now also keeps the 🏟 arena copies (they used to switch off outside Best edge).
+L0018| // 3.0: 🎮 Practice tab (fake money + Coach that grades entries/exits) · 🔊 voice calls · 📊 RSI read · paper $5 a trade
+L0019| //      · real money again respects the 🎯 Sniper (70%+) + calm-market lock in Settings · chart library served from CDN (−200 KB)
+L0020| // HOW SHE TRADES (paper record + Discord calls; real money only if you turn it on)
+L0021| //   💙 Ultimate   strict rules (62%+ sure, +10¢ edge after fees; 40–49¢ any flow not against her, 50–69¢ needs flow +20% + trend, skips 50–59¢ at 70%+; 2–11 min left)
+L0022| //              AND buyers/sellers with her (+20%, last 60 s) AND the chart trend points her way.
+L0023| //   ⚪ Classic  60%+ sure, +8¢ edge, 40–69¢ (5.3.2; was 74), holds 8 s; skipped when buyers/sellers are against her;
+L0024| //              at most 2 same-direction trades per round. Each tier pauses for the day after its own 4 losses in a row.
+L0025| // CASH-OUT: she sells on her own (paper) the moment her 💰 signal fires (up 10¢+ and Kalshi pays more than it's worth) and
+L0026| //   tells Discord "CASH OUT NOW"; when her odds are higher than Kalshi pays she holds to the end. Results keep "held" for comparison.
+L0027| // COINS: ✓ on · 🧪 test (trades quietly: no calls, no real money) · ✕ off. BTC starts in 🧪 test (16-14, -$22.66 so far).
+L0028| //   A test coin goes back on by itself after its last 15 test trades are 65%+ wins and profitable; an on coin goes to test by
+L0029| //   itself if its last 20 calls are under 55% wins and losing money. Discord is told either way.
+L0030| //   Test trades are kept apart: they never count toward a pause, her record or her scorecard, and never use real money.
+L0031| // ALERTS (Discord community channel): 💙 Ultimate / ⚪ Classic calls · 💰 CASH OUT NOW. (📍 entry watch is off unless you turn it on.)
+L0032| // APP: on iPhone, Safari → Share → Add to Home Screen. Opens full screen with her icon; remembers your coin/timeframe/style.
+L0033| // PAGE: 🎯 Your trades (live CASH OUT / HOLD) · chart (Heikin Ashi, target, support/resistance, trend) · Results · Brain · Stats · Settings
+L0034| // REAL MONEY (Settings tab): off until you turn it on with your PIN and "REAL MONEY". Same trade as her call, her price or
+L0035| //   better, fill-now-or-cancel. $ per trade (💙 Ultimate ×2), daily loss limit, max trades a day, 💰 auto-sell at her cash-out signal.
+L0036| // SETUP (Cloudflare, oshi worker):
+L0037| //   • KV namespace bound as OSHI + Cron Trigger "* * * * *"   → runs 24/7 in the cloud, phone on or off
+L0038| //   • Secret DISCORD_WEBHOOK_URL                               → Discord calls (community channel)
+L0039| //   • Secret DISCORD_PRIVATE_WEBHOOK_URL (optional)            → your real-money messages, in a private channel
+L0040| //   • Secrets KALSHI_KEY_ID, KALSHI_PRIVATE_KEY, PIN (6+ digits) → real money (optional)
+L0041| // Paper results and alerts are not financial advice. Real money can lose.
+L0042| const PAIR = { BTC: "BTC-USD", ETH: "ETH-USD", SOL: "SOL-USD", XRP: "XRP-USD" };
+L0043| const KURL = (c) => "https://kalshi.com/markets/kx" + String(c).toLowerCase() + "15m";
+L0044| const SERIES = { BTC: "KXBTC15M", ETH: "KXETH15M", SOL: "KXSOL15M", XRP: "KXXRP15M" };
+L0045| const UA = { "User-Agent": "oshi-trader/1.0", Accept: "application/json" };
+L0046| 
+L0047| const json = (o, s = 200) =>
+L0048|   new Response(JSON.stringify(o), {
+L0049|     status: s,
+L0050|     headers: { "content-type": "application/json", "cache-control": "no-store" },
+L0051|   });
+L0052| 
+L0053| const EX = { BTC: ["XBTUSD", "btcusd"], ETH: ["ETHUSD", "ethusd"], SOL: ["SOLUSD", "solusd"], XRP: ["XRPUSD", "xrpusd"] };
+L0054| async function others(coin) {
+L0055|   const [k, b] = EX[coin];
+L0056|   const get = async (u, fn) => { try { const r = await fetch(u, { headers: UA }); return r.ok ? fn(await r.json()) : null; } catch { return null; } };
+L0057|   const v = await Promise.all([
+L0058|     get(`https://api.kraken.com/0/public/Ticker?pair=${k}`, (j) => +Object.values(j.result)[0].c[0]),
+L0059|     get(`https://www.bitstamp.net/api/v2/ticker/${b}/`, (j) => +j.last),
+L0060|     get(`https://api.gemini.com/v1/pubticker/${b}`, (j) => +j.last),
+L0061|   ]);
+L0062|   return v.map((x) => (x > 0 ? x : null));
+L0063| }
+L0064| function ask(m, s) {
+L0065|   const o = s === "yes" ? "no" : "yes";
+L0066|   const v = m[`${s}_ask`] ?? (m[`${s}_ask_dollars`] != null ? Number(m[`${s}_ask_dollars`]) * 100 : null)
+L0067|     ?? (m[`${o}_bid`] != null ? 100 - m[`${o}_bid`] : m[`${o}_bid_dollars`] != null ? 100 - Number(m[`${o}_bid_dollars`]) * 100 : null);
+L0068|   return v > 0 ? Math.round(v) : null;
+L0069| }
+L0070| // OG 2.2: read Kalshi's exact current round by its ticker (KXBTC15M-26NOV051930-30 = BTC round closing 7:30 PM Eastern),
+L0071| // so the target always belongs to the round that is live right now.
+L0072| const MON3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+L0073| const F_ET = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" });
+L0074| function roundTicker(coin, closeMs) {
+L0075|   const p = {}, p2 = (n) => String(n).padStart(2, "0");
+L0076|   for (const x of F_ET.formatToParts(new Date(closeMs))) if (x.type !== "literal") p[x.type] = +x.value;
+L0077|   return SERIES[coin] + "-" + p2(p.year % 100) + MON3[p.month - 1] + p2(p.day) + p2(p.hour % 24) + p2(p.minute) + "-" + p2(p.minute);
+L0078| }
+L0079| // 3.8.6: live prices from Kalshi's ORDER BOOK. The market summary (/markets/{ticker}) only refreshes about every
+L0080| // 15 s and was showing 58¢ while the real book said 51¢, so the cockpit ran behind Kalshi. The book is live.
+L0081| // Best YES bid = what you get selling UP; UP costs 100 − best NO bid (and the same the other way round).
+L0082| const bookBest = (arr) => { let b = 0; for (const x of arr || []) { const p = parseFloat(Array.isArray(x) ? x[0] : x && x.price), q = parseFloat(Array.isArray(x) ? x[1] : x && x.count); if (p > 0 && !(q <= 0)) b = Math.max(b, p < 1.0001 && String(Array.isArray(x) ? x[0] : "").indexOf(".") >= 0 ? Math.round(p * 100) : Math.round(p)); } return b; };
+L0083| function bookOverlay(m, j) {
+L0084|   const o = j && (j.orderbook_fp || j.orderbook); if (!m || !o) return m;
+L0085|   const yb = bookBest(o.yes_dollars || o.yes), nb = bookBest(o.no_dollars || o.no);
+L0086|   const x = Object.assign({}, m, { yes_bid: yb, no_bid: nb, yes_ask: nb > 0 ? 100 - nb : 0, no_ask: yb > 0 ? 100 - yb : 0, book_live: 1 });
+L0087|   return x;
+L0088| }
+L0089| const bookUrl = (tk) => "https://api.elections.kalshi.com/trade-api/v2/markets/" + encodeURIComponent(tk) + "/orderbook?depth=1";
+L0090| async function kBookJ(tk) { try { const r = await fetch(bookUrl(tk), { headers: UA }); return r.ok ? await r.json() : null; } catch { return null; } }
+L0091| const MKT_META = {};   // the round's fixed details (target, close time), so only the live book is fetched each look
+L0092| function metaPut(k, m) { MKT_META[k] = m; const ks = Object.keys(MKT_META); if (ks.length > 40) for (const z of ks.slice(0, ks.length - 40)) delete MKT_META[z]; }
+L0093| async function kLive(tk) {   // one market, summary + live book
+L0094|   const [a, b] = await Promise.all([fetch("https://api.elections.kalshi.com/trade-api/v2/markets/" + encodeURIComponent(tk), { headers: UA }).then((r) => r.ok ? r.json() : null).catch(() => null), kBookJ(tk)]);
+L0095|   const m = a && (a.market || a); return m ? bookOverlay(m, b) : null;
+L0096| }
+L0097| async function kMarketsRes(coin) {
+L0098|   const now = Date.now(), cl = Math.ceil((now + 1) / 900000) * 900000, key = coin + cl;
+L0099|   let m = MKT_META[key];
+L0100|   if (!m) {
+L0101|     try {
+L0102|       const r = await fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${roundTicker(coin, cl)}`, { headers: UA });
+L0103|       if (r.ok) { const j = await r.json(), x = j && (j.market || j); if (x && x.ticker && !x.result && Date.parse(x.close_time) > now && x.floor_strike != null) { m = x; metaPut(key, x); } }
+L0104|     } catch {}
+L0105|   }
+L0106|   if (m) { const b = await kBookJ(m.ticker); return new Response(JSON.stringify({ markets: [bookOverlay(m, b)] })); }
+L0107|   return kMarketsResOld(coin);
+L0108| }
+L0109| async function kMarketsResOld(coin) {
+L0110|   const now = Date.now(), cl = Math.ceil((now + 1) / 900000) * 900000;
+L0111|   try {
+L0112|     const r = await fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${roundTicker(coin, cl)}`, { headers: UA });
+L0113|     if (r.ok) { const j = await r.json(), m = j && (j.market || j); if (m && m.ticker && !m.result && Date.parse(m.close_time) > now && m.floor_strike != null) return new Response(JSON.stringify({ markets: [m] })); }
+L0114|   } catch {}
+L0115|   const l = await fetch(`https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=${SERIES[coin]}&status=open&limit=200`, { headers: UA });
+L0116|   if (!l.ok) return l;
+L0117|   const j = await l.json(), all = ((j && j.markets) || []).filter((x) => Date.parse(x.close_time) > now), exact = all.filter((x) => Date.parse(x.close_time) === cl);
+L0118|   return new Response(JSON.stringify({ markets: exact.length ? exact : all }));
+L0119| }
+L0120| 
+L0121| // OG 2.2: Discord calls. Secret on the worker: DISCORD_WEBHOOK_URL.
+L0122| const ALERT_SEEN = new Map(), ALERT_LOG = [];
+L0123| const okHook = (h) => /^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(h || "");
+L0124| async function alertHandler(req, url, env) {
+L0125|   if (req.method === "GET") return json({ configured: okHook(env && env.DISCORD_WEBHOOK_URL) });
+L0126|   if (req.method !== "POST") return json({ error: "POST only" }, 405);
+L0127|   if (req.headers.get("origin") !== url.origin) return json({ error: "forbidden" }, 403);
+L0128|   const hook = env && env.DISCORD_WEBHOOK_URL;
+L0129|   if (!okHook(hook)) return json({ error: "DISCORD_WEBHOOK_URL not set" }, 503);
+L0130|   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+L0131|   const now = Date.now();
+L0132|   while (ALERT_LOG.length && now - ALERT_LOG[0] > 60000) ALERT_LOG.shift();
+L0133|   if (ALERT_LOG.length >= 10) return json({ error: "rate limited" }, 429);
+L0134|   let embed;
+L0135|   if (b.test) embed = { title: "Oshi test call", description: "Discord is connected. Ultimate and Classic calls will show up here.", color: 0x2de0cf };
+L0136|   else if (b.watch) {
+L0137|     embed = watchEmbed(b);
+L0138|     if (!embed) return json({ error: "bad entry watch" }, 400);
+L0139|     const key = "WATCH|" + String(b.coin).toUpperCase() + "|" + String(b.ticker || "").slice(0, 40);
+L0140|     if (ALERT_SEEN.has(key)) return json({ ok: true, dup: true });
+L0141|     ALERT_SEEN.set(key, now);
+L0142|   } else if (b.sell) {
+L0143|     embed = sellEmbed(b);
+L0144|     if (!embed) return json({ error: "bad cash-out" }, 400);
+L0145|     const key = "SELL|" + String(b.coin).toUpperCase() + "|" + String(b.ticker || "").slice(0, 40);
+L0146|     if (ALERT_SEEN.has(key)) return json({ ok: true, dup: true });
+L0147|     ALERT_SEEN.set(key, now);
+L0148|   } else {
+L0149|     const coin = String(b.coin || "").toUpperCase(), side = b.side, p = +b.p, edge = +b.edge, ask = +b.ask, left = +b.left, target = +b.target, price = +b.price;
+L0150|     if (!PAIR[coin] || (side !== "UP" && side !== "DOWN") || ![p, edge, ask, left, target, price].every(Number.isFinite)) return json({ error: "bad call" }, 400);
+L0151|     if (p < 0.58 || edge < 0.06) return json({ error: "below entry minimums" }, 422);
+L0152|     const tk = String(b.ticker || "").slice(0, 40), key = coin + "|" + tk;
+L0153|     if (ALERT_SEEN.has(key)) return json({ ok: true, dup: true });
+L0154|     for (const [k, t] of ALERT_SEEN) if (now - t > 3600000) ALERT_SEEN.delete(k);
+L0155|     ALERT_SEEN.set(key, now);
+L0156|     const d = coin === "XRP" ? 4 : 2, up = side === "UP", a = ask / 100, be = a + 0.07 * a * (1 - a);
+L0157|     embed = {
+L0158|       title: `${up ? "\u{1F7E2}" : "\u{1F534}"} ${coin} ${side} · ${b.plus ? "\u{1F499} Ultimate call" : "⚪ Classic call"}`,
+L0159|       color: up ? 0x3ee89a : 0xff5c8a,
+L0160|       fields: [
+L0161|         { name: "Confidence", value: `${Math.round(p * 100)}%`, inline: true },
+L0162|         { name: "Buy at", value: `${Math.round(ask)}¢`, inline: true },
+L0163|         { name: "Edge after fees", value: `+${Math.round(edge * 100)}¢`, inline: true },
+L0164|         { name: "Time left", value: `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`, inline: true },
+L0165|         { name: "Target", value: `$${target.toFixed(d)}`, inline: true },
+L0166|         { name: "Price now", value: `$${price.toFixed(d)}`, inline: true },
+L0167|         { name: "Needs to win", value: `${Math.round(be * 100)}% to break even`, inline: true },
+L0168|         { name: "Chart agrees", value: b.agree ? `✅ trend points ${side}` : "— not yet", inline: true },
+L0169|       ],
+L0170|       footer: { text: `${tk} · paper trade, not financial advice` },
+L0171|     };
+L0172|   }
+L0173|   { const kc = String(b.coin || "").toUpperCase(); if (!b.test && PAIR[kc]) { const u = KURL(kc), mp = Math.round(+b.maxp);
+L0174|     embed.url = u; embed.fields = Array.isArray(embed.fields) ? embed.fields : [];
+L0175|     embed.fields.push({ name: b.sell ? "👉 Sell on Kalshi" : "👉 Tail on Kalshi", value: "[" + (b.sell ? "Open " : "Open ") + kc + " 15-min market](" + u + ")" + (b.sell ? " · sell your " + (b.side === "UP" ? "Yes / Up" : "No / Down") : " · buy " + (b.side === "UP" ? "Yes / Up" : "No / Down") + (Number.isFinite(mp) && mp > 0 ? " · pay up to " + mp + "¢" : "")) + "\nTip: hold the link → open in the Kalshi app", inline: false }); } }
+L0176|   embed.timestamp = new Date().toISOString();
+L0177|   ALERT_LOG.push(now);
+L0178|   try {
+L0179|     const r = await fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Oshi", allowed_mentions: { parse: [] }, embeds: [embed] }) });
+L0180|     return r.ok ? json({ ok: true }) : json({ error: "discord " + r.status }, 502);
+L0181|   } catch { return json({ error: "discord unreachable" }, 502); }
+L0182| }
+L0183| 
+L0184| // ===== 1.8: cash-out alerts + buyers vs sellers (both are information only: her buy rules and her record don't change) =====
+L0185| // Cash-out spot: one of her open trades is up 10¢ or more AND Kalshi's bid (after the sell fee) pays at least 3¢ more than
+L0186| // her own odds of winning say it's worth. She still holds to the end on paper; the alert is for you on Kalshi, and the
+L0187| // Results tab scores "held to the end" against "sold at the alert" so you can see which pays more.
+L0188| const SELL = { minUp: 10, margin: 0.03, minLeft: 20 };
+L0189| const STRICT = { minP: 0.65, maxLeft: 600 }; // 3.9.5 Strict mode: 73% held win rate vs 66% (her last 468 calls)
+L0190| const PAPER_TP = true; // 3.9.7: back to 2.9.5 (cash out at her 💰 signal) // 3.9.4: winners ride to the end (early profit-taking cut her results by more than half)
+L0191| function bidOf(m, s) {
+L0192|   const v = m[`${s}_bid`] ?? (m[`${s}_bid_dollars`] != null ? Number(m[`${s}_bid_dollars`]) * 100 : null);
+L0193|   return v > 0 ? Math.round(v) : null;
+L0194| }
+L0195| // paper result if sold at the bid: buy cost and buy fee, then sale value minus the sell fee
+L0196| function sellPnl(o, bid) { const a = o.ask / 100, b = bid / 100; return o.n * (b - a) - 0.07 * a * (1 - a) * o.n - 0.07 * b * (1 - b) * o.n; }
+L0197| function sellSignal(o, bid, pw, minUp) { if (bid == null || pw == null) return false; const b = bid / 100; const mu = minUp == null ? SELL.minUp : minUp; return bid >= o.ask + mu && b - 0.07 * b * (1 - b) >= pw + SELL.margin; }
+L0198| function sellEmbed(b) {
+L0199|   const coin = String(b.coin || "").toUpperCase(), side = b.side, ask = +b.ask, bid = +b.bid, n = +b.n, pw = +b.pw, left = +b.left, pnl = +b.pnl;
+L0200|   if (!PAIR[coin] || (side !== "UP" && side !== "DOWN") || ![ask, bid, n, pw, left, pnl].every(Number.isFinite)) return null;
+L0201|   return {
+L0202|     title: `\u{1F4B0} ${coin} ${side} · CASH OUT NOW`,
+L0203|     description: `Oshi is cashing out ${coin} ${side} at ${Math.round(bid)}¢ (bought ${Math.round(ask)}¢). Kalshi is paying more than she thinks it's worth, so she's taking the profit. Sell now to lock it in.`,
+L0204|     color: 0xffc23a,
+L0205|     fields: [
+L0206|       { name: "Bought at", value: `${Math.round(ask)}¢`, inline: true },
+L0207|       { name: "Sell now at", value: `${Math.round(bid)}¢`, inline: true },
+L0208|       { name: "Profit if sold", value: `${pnl >= 0 ? "+" : "-"}$${Math.abs(pnl).toFixed(2)}`, inline: true },
+L0209|       { name: "Her odds now", value: `${Math.round(pw * 100)}%`, inline: true },
+L0210|       { name: "Time left", value: `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`, inline: true },
+L0211|       { name: "Contracts", value: `${Math.round(n)}`, inline: true },
+L0212|     ],
+L0213|     footer: { text: `${String(b.ticker || "").slice(0, 40)} · paper trade, not financial advice` },
+L0214|   };
+L0215| }
+L0216| // buyers vs sellers from trades: a trade above the last price counts as a buy, below as a sell (tick rule)
+L0217| function flowOf(pts, sinceS) {
+L0218|   let buy = 0, sell = 0, dir = 0, prev = null;
+L0219|   for (const [t, p, z] of pts) { if (prev != null) dir = p > prev ? 1 : p < prev ? -1 : dir; prev = p; if (t >= sinceS && z > 0) { if (dir > 0) buy += p * z; else if (dir < 0) sell += p * z; } }
+L0220|   return { buy, sell, f: buy + sell > 0 ? (buy - sell) / (buy + sell) : 0 };
+L0221| }
+L0222| 
+L0223| // Kalshi's official result for a finished round (public, cached once known)
+L0224| const RES = {};
+L0225| async function result(ticker) {
+L0226|   if (RES[ticker]) return RES[ticker];
+L0227|   try {
+L0228|     const r = await fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}`, { headers: UA });
+L0229|     if (!r.ok) return { ticker, result: null };
+L0230|     const j = await r.json(), m = j && (j.market || j);
+L0231|     const out = { ticker, result: m && (m.result === "yes" || m.result === "no") ? m.result : null, value: m && m.expiration_value != null && m.expiration_value !== "" ? Number(m.expiration_value) : null };
+L0232|     if (out.result) RES[ticker] = out;
+L0233|     return out;
+L0234|   } catch { return { ticker, result: null }; }
+L0235| }
+L0236| async function state(coin) {
+L0237|   const oxP = others(coin);
+L0238|   // Live price + 1-minute candles (Coinbase public API, no key needed)
+L0239|   const [candRes, tickRes, kRes] = await Promise.all([
+L0240|     fetch(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/candles?granularity=60`, { headers: UA }),
+L0241|     fetch(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/ticker`, { headers: UA }),
+L0242|     // Kalshi 15-minute market (public market data, no key needed)
+L0243|     kMarketsRes(coin),
+L0244|   ]);
+L0245|   const raw = candRes.ok ? await candRes.json() : [];
+L0246|   const tick = tickRes.ok ? await tickRes.json() : {};
+L0247|   const k = kRes.ok ? await kRes.json() : { markets: [] };
+L0248| 
+L0249|   // Coinbase rows: [time, low, high, open, close, volume], newest first
+L0250|   const candles = raw.slice(0, 200).reverse().map(([t, l, h, o, c, v]) => ({ t, o, h, l, c, v }));
+L0251|   const price = Number(tick.price) || (candles.at(-1) && candles.at(-1).c);
+L0252|   if (candles.length && price) candles.at(-1).c = price;
+L0253| 
+L0254|   const ox = await oxP;
+L0255|   const exch = { CB: price, KR: ox[0], BS: ox[1], GM: ox[2] };
+L0256|   const all = [price, ...ox.filter(Boolean)].sort((a, b) => a - b), mid = all.length >> 1;
+L0257|   const index = all.length % 2 ? all[mid] : (all[mid - 1] + all[mid]) / 2;
+L0258|   const m = (k.markets || []).sort((a, b) => new Date(a.close_time) - new Date(b.close_time))[0];
+L0259|   let target = m ? Number(m.floor_strike) : NaN, targetSrc = "kalshi";
+L0260|   if (!(target > 0)) {
+L0261|     // No Kalshi strike found: fall back to this 15-minute window's opening price
+L0262|     const wStart = Math.floor(Date.now() / 900000) * 900;
+L0263|     const row = raw.find((r) => r[0] === wStart);
+L0264|     target = row ? row[3] : price;
+L0265|     targetSrc = "window-open";
+L0266|   }
+L0267|   return {
+L0268|     coin, price, candles, target, targetSrc, basis: index - price, nx: all.length, ex: exch,
+L0269|     ticker: m ? m.ticker : "n/a",
+L0270|     yes: m ? ask(m, "yes") : null, // cents to buy UP
+L0271|     no: m ? ask(m, "no") : null, // cents to buy DOWN
+L0272|     yb: m ? bidOf(m, "yes") : null, nb: m ? bidOf(m, "no") : null, // cents you'd get selling UP / DOWN
+L0273|     closeAt: m ? Date.parse(m.close_time) / 1000 : (Math.floor(Date.now() / 900000) + 1) * 900,
+L0274|   };
+L0275| }
+L0276| 
+L0277| const HTML = /* REMOVED FOR REVIEW: 156 KB of page/icon data, see the page files */ "";
+L0278| 
+L0279| // ===== 3.0 add-on (Practice + Coach, voice calls, RSI), injected into the page =====
+L0280| const LWC_CDN = "https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js";
+L0281| const ADDON_JS = /* REMOVED FOR REVIEW: 205 KB of page/icon data, see the page files */ "";
+L0282| const BUILD = "5.4.0";
+L0283| const FOL_PAUSE = false;   // 5.2.12.8: arena copies ON (set true to pause them). 5.2.12.7 paused (the arena and its 📣 pings keep going). Oshi's own calls stay paper on the arena's coins, as before.
+L0284| const PRO53 = /* REMOVED FOR REVIEW: 14 KB of page/icon data, see the page files */ "";
+L0285| const PAGE = HTML.replace("</body></html>", () => "<script>window.OSHI_BUILD=\"" + BUILD + "\";" + ADDON_JS + "</script><script>" + PRO53 + "</script></body></html>"); // function form: "$" in the add-on stays literal
+L0286| // ===== 1.7: cloud engine. Runs Oshi's exact rules on Cloudflare every minute (Cron Trigger), phone on or off. =====
+L0287| // Needs: a KV namespace bound as OSHI, and a Cron Trigger "* * * * *". Without them the page trades on the phone like before.
+L0288| // Her rules (same as the page): 62%+ sure, +10¢ edge after fees, buys 50–74¢, 2–11 min left, price held on her side for 12 s,
+L0289| // 2× size when +20¢ edge and 80%+ sure, one trade per coin per round, pause for the day after 4 losses in a row.
+L0290| // Her per-second price is rebuilt from Coinbase's latest trades (same feed the page uses), plus the 4-exchange basis.
+L0291| const TIER = { plus: { minP: 0.62, minEdge: 0.10, askMin: 40, askMax: 69, hold: 12 },   // 5.1 ULTIMATE (replaces Ultimate): 40-69¢; Classic below is unchanged
+L0292|   /* classic */  classic: { minP: 0.60, minEdge: 0.08, askMin: 40, askMax: 69, hold: 8, hiAsk: 69, hiEdge: 0.10, maxSame: 2 } };   // 5.3.2: was 74
+L0293| const tierOf = (ps, a0, edge) => { for (const k of ["plus", "classic"]) { const r = TIER[k]; if (ps >= r.minP && edge >= r.minEdge && a0 >= r.askMin && a0 <= r.askMax && !(r.hiAsk && a0 > r.hiAsk && edge < r.hiEdge)) return k; } return null; };
+L0294| function whyNot(ps, a0, edge) {
+L0295|   if (ps < 0.60) return "Only " + Math.floor(ps * 1000) / 10 + "% sure. Classic needs 60%, Ultimate 62%";
+L0296|   if (a0 < 40 || a0 > 80) return "Price " + a0 + "¢ is outside 40–69¢";
+L0297|   return "Edge " + (edge >= 0 ? "+" : "") + Math.round(edge * 100) + "¢ after fees. Classic needs +8¢, Ultimate +10¢";
+L0298| }
+L0299| const CLASSIC_FLOW = 0; // Classic skips a trade when the last 60 s of buying/selling is against her
+L0300| const PLUS_FLOW = 0.2; // Ultimate needs at least this much more buying than selling (or selling than buying, for DOWN) in the last 60 s
+L0301| const C_CFG = { minLeft: 180, maxLeft: 420, minP: 0.62, minEdge: 0.10, askMin: 50, askMax: 74, stake: 5, maxLoss: 4 };
+L0302| const C_FLOOR = { BTC: 1.5e-5, ETH: 2.5e-5, SOL: 4e-5, XRP: 4e-5 };
+L0303| const C_COINS = ["BTC", "ETH", "SOL", "XRP"];
+L0304| const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+L0305| const cdf = (z) => { const t = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z / 2); return 0.5 * (1 + (z < 0 ? -y : y)); };
+L0306| const F_DAY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+L0307| const etDay = (ts) => F_DAY.format(new Date(ts * 1000));
+L0308| const cTid = (o) => o.coin + "|" + o.ticker;
+L0309| 
+L0310| // ---- storage (KV free plan: 1000 writes a day, so write only on changes plus a heartbeat every 5 minutes) ----
+L0311| const cBlank = () => ({ v: 17, rev: 0, trades: [], open: [], done: {}, cfg: null, beat: 0, wrote: 0, runs: 0, voided: 0, sent: 0, last: {} });
+L0312| let CMEM = null, CMEMKV = null;
+L0313| async function cLoad(env) {
+L0314|   let z = null;
+L0315|   try { z = await env.OSHI.get("db", "json"); } catch {}
+L0316|   if (CMEM && CMEMKV === env.OSHI && z && (CMEM.rev || 0) > (z.rev || 0)) z = JSON.parse(JSON.stringify(CMEM));
+L0317|   const d = Object.assign(cBlank(), z || {});
+L0318|   for (const k of ["trades", "open"]) if (!Array.isArray(d[k])) d[k] = [];
+L0319|   if (!d.done || typeof d.done !== "object") d.done = {};
+L0320|   if (!d.last || typeof d.last !== "object") d.last = {};
+L0321|   return d;
+L0322| }
+L0323| // 5.1.7: 🔥 win streaks since day one. Built from her graded paper trades; the records are kept in d.stk so they
+L0324| // survive after old trades roll out of the 500-trade window.
+L0325| function stkCalc(d) {
+L0326|   const T = (d.trades || []).filter((t) => t && t.pnl != null && !t.test).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+L0327|   const old = d.stk || {}, full = (d.trades || []).length >= 480;
+L0328|   const runs = []; let cur = null, lcur = 0, lbest = old.lbest || 0;
+L0329|   for (let i = 0; i < T.length; i++) { const t = T[i];
+L0330|     if (t.pnl > 0) { lcur = 0; if (!cur) cur = { n: 0, a: t.ts, pnl: 0, cut: full && i === 0 }; cur.n++; cur.b = t.ts; cur.pnl += t.pnl; }
+L0331|     else { lcur++; if (lcur > lbest) lbest = lcur; if (cur) { runs.push(cur); cur = null; } } }
+L0332|   if (cur) runs.push(cur);
+L0333|   const keep = new Map(); for (const r of (old.top || [])) keep.set(r.a, r);
+L0334|   for (const r of runs) { if (r.cut || r.n < 3) continue; const o = keep.get(r.a); if (!o || r.n >= o.n) keep.set(r.a, { n: r.n, a: r.a, b: r.b, pnl: Math.round(r.pnl * 100) / 100 }); }
+L0335|   const top = [...keep.values()].sort((x, y) => y.n - x.n || y.b - x.b).slice(0, 8);
+L0336|   const now = cur ? { n: cur.n, a: cur.a, b: cur.b, pnl: Math.round(cur.pnl * 100) / 100 } : { n: 0, lose: lcur };
+L0337|   const ten = [...keep.values()].filter((r) => r.n >= 10).length;
+L0338|   const first = Math.min(old.first || Infinity, T.length ? T[0].ts : Infinity);
+L0339|   return { now, top, best: top[0] || null, lbest, ten, first: isFinite(first) ? first : null, n: T.length };
+L0340| }
+L0341| async function cSave(env, d) {
+L0342|   d.rev = (d.rev || 0) + 1; d.wrote = Date.now() / 1000;
+L0343|   if (d.trades.length > 500) d.trades = d.trades.slice(-500);
+L0344|   CMEM = JSON.parse(JSON.stringify(d)); CMEMKV = env.OSHI;
+L0345|   await env.OSHI.put("db", JSON.stringify(d));
+L0346| }
+L0347| const COINS_DEFAULT = { BTC: "test", ETH: true, SOL: true, XRP: true };
+L0348| const COIN_RULE = { promoteN: 15, promoteWin: 0.65, demoteN: 20, demoteWin: 0.55 };
+L0349| // automatic: a test coin that proves itself goes back on; an on coin that keeps losing goes to test. Returns Discord notes.
+L0350| function cCoinCheck(d, now) {
+L0351|   const cf = cArm(d), notes = []; d.since = d.since && typeof d.since === "object" ? d.since : {};
+L0352|   for (const c of C_COINS) {
+L0353|     const mode = cf.coins[c], from = d.since[c] || 0;
+L0354|     if (mode === "test") {
+L0355|       const a = d.trades.filter((t) => t.coin === c && t.test && t.ts >= from).slice(-COIN_RULE.promoteN);
+L0356|       if (a.length < COIN_RULE.promoteN) continue;
+L0357|       const w = a.filter((t) => t.won).length, p = a.reduce((x, t) => x + t.pnl, 0);
+L0358|       if (w / a.length >= COIN_RULE.promoteWin && p > 0) { cf.coins[c] = true; d.since[c] = now; notes.push("✅ " + c + " passed its test: last " + a.length + " test trades " + w + "-" + (a.length - w) + ", +$" + p.toFixed(2) + ". " + c + " calls are back on."); }
+L0359|     } else if (mode === true) {
+L0360|       const a = d.trades.filter((t) => t.coin === c && !t.test && t.ts >= from).slice(-COIN_RULE.demoteN);
+L0361|       if (a.length < COIN_RULE.demoteN) continue;
+L0362|       const w = a.filter((t) => t.won).length, p = a.reduce((x, t) => x + t.pnl, 0);
+L0363|       if (w / a.length < COIN_RULE.demoteWin && p < 0) { cf.coins[c] = "test"; d.since[c] = now; notes.push("🧪 " + c + " moved to test mode: last " + a.length + " calls " + w + "-" + (a.length - w) + ", -$" + Math.abs(p).toFixed(2) + ". She keeps practicing " + c + " quietly; calls come back when it proves itself."); }
+L0364|     }
+L0365|   }
+L0366|   if (notes.length) d.cfg = cf;
+L0367|   return notes;
+L0368| }
+L0369| const SNIPE_P = 0.70, LOCK_P = 0.85; // 🎯 Sniper: her 70%+ calls · 🔒 Lock: her 85%+ calls
+L0370| const cArm = (d) => { const c = Object.assign({ armed: true, eng: 1, alerts: true, sell: true, watch: false, sniper: true, calmReal: true, strict: false }, d.cfg || {}); if (!(d.cfg && d.cfg.v229)) c.watch = false; c.v229 = 1; c.coins = Object.assign({}, COINS_DEFAULT, c.coins || {}); return c; };
+L0371| function entryMax(ps, tier) {
+L0372|   const r = TIER[tier]; if (ps < r.minP) return null;
+L0373|   for (let c = r.askMax; c >= r.askMin; c--) { const a = c / 100, e = ps - a - 0.07 * a * (1 - a); if (e >= r.minEdge && !(r.hiAsk && c > r.hiAsk && e < r.hiEdge)) return c; }
+L0374|   return null;
+L0375| }
+L0376| function watchEmbed(b) {
+L0377|   const coin = String(b.coin || "").toUpperCase(), side = b.side, ps = +b.ps, now = +b.now, left = +b.left, target = +b.target, price = +b.price;
+L0378|   const ep = b.ep == null ? null : +b.ep, ec = b.ec == null ? null : +b.ec;
+L0379|   if (!PAIR[coin] || (side !== "UP" && side !== "DOWN") || ![ps, now, left, target, price].every(Number.isFinite) || (ep == null && ec == null)) return null;
+L0380|   const d = coin === "XRP" ? 4 : 2, best = ep != null ? ep : ec;
+L0381|   return {
+L0382|     title: `📍 ${coin} ${side} · entry watch`,
+L0383|     description: `Oshi is ${Math.round(ps * 100)}% sure ${coin} finishes ${side}, but ${side} costs ${Math.round(now)}¢ right now. If it drops to **${best}¢ or less**, it's a buy by her rules. You can set a Kalshi limit order there. Her odds move with the price, so this can change.`,
+L0384|     color: 0x58c8ff,
+L0385|     fields: [
+L0386|       ...(ep != null ? [{ name: "💙 Ultimate entry", value: `${ep}¢ or less`, inline: true }] : []),
+L0387|       ...(ec != null ? [{ name: "⚪ Classic entry", value: `${ec}¢ or less`, inline: true }] : []),
+L0388|       { name: "Price now", value: `${Math.round(now)}¢`, inline: true },
+L0389|       { name: "Her confidence", value: `${Math.round(ps * 100)}%`, inline: true },
+L0390|       { name: "Time left", value: `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`, inline: true },
+L0391|       { name: "Target", value: `$${target.toFixed(d)} (now $${price.toFixed(d)})`, inline: true },
+L0392|     ],
+L0393|     footer: { text: `${String(b.ticker || "").slice(0, 40)} · a heads-up, not a trade · not financial advice` },
+L0394|   };
+L0395| }
+L0396| 
+L0397| // ---- market data (counts subrequests: the free plan allows 50 per run) ----
+L0398| let SR = 0, CTX = null;
+L0399| const SR_MAX = 900;   // 5.4.0: Workers Paid allows 1000 subrequests a run (free plan was 50)
+L0400| const CSEC = {};      // 5.4.0: last Coinbase seconds per coin, reused for 3.5 s
+L0401| const later = (p) => { if (CTX && CTX.waitUntil) CTX.waitUntil(p.catch(() => {})); else return p; };   // 3.8.8: send Discord in the background
+L0402| async function cGet(u) {
+L0403|   if (SR >= SR_MAX) return null;
+L0404|   SR++;
+L0405|   try { const r = await fetch(u, { headers: UA }); return r.ok ? await r.json() : null; } catch { return null; }
+L0406| }
+L0407| let FEED_BOOK = false; // 3.9.7: her paper/cloud calls use the market summary like 2.9.5 unless Settings says live book
+L0408| async function cMarket(coin, nowMs) {
+L0409|   if (!FEED_BOOK) return cMarketOld(coin, nowMs);
+L0410|   const cl0 = Math.ceil((nowMs + 1) / 900000) * 900000, mm = MKT_META[coin + cl0];
+L0411|   if (mm) { const b = await cGet(bookUrl(mm.ticker)); return b ? bookOverlay(mm, b) : mm; }
+L0412|   const m1 = await cMarketOld(coin, nowMs);
+L0413|   if (m1 && Date.parse(m1.close_time) === cl0) { metaPut(coin + cl0, m1); const b = await cGet(bookUrl(m1.ticker)); if (b) return bookOverlay(m1, b); }
+L0414|   return m1;
+L0415| }
+L0416| async function cMarketOld(coin, nowMs) {
+L0417|   const cl = Math.ceil((nowMs + 1) / 900000) * 900000;
+L0418|   const j = await cGet(`https://api.elections.kalshi.com/trade-api/v2/markets/${roundTicker(coin, cl)}`);
+L0419|   const m = j && (j.market || j);
+L0420|   if (m && m.ticker && !m.result && Date.parse(m.close_time) > nowMs && m.floor_strike != null) return m;
+L0421|   const l = await cGet(`https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=${SERIES[coin]}&status=open&limit=200`);
+L0422|   const all = ((l && l.markets) || []).filter((x) => Date.parse(x.close_time) > nowMs && x.floor_strike != null).sort((a, b) => Date.parse(a.close_time) - Date.parse(b.close_time));
+L0423|   return all.find((x) => Date.parse(x.close_time) === cl) || all[0] || null;
+L0424| }
+L0425| // Coinbase's latest trades -> last price at each second for the last few minutes (what the page's S1 holds)
+L0426| async function cSeconds(coin, nowS) {
+L0427|   const k0 = CSEC[coin]; if (k0 && nowS - k0.t >= 0 && nowS - k0.t < 3.5) return k0.s;
+L0428|   const s = await cSeconds0(coin, nowS); if (s) CSEC[coin] = { t: nowS, s }; return s;
+L0429| }
+L0430| async function cSeconds0(coin, nowS) {
+L0431|   const t = await cGet(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/trades?limit=1000`);
+L0432|   if (!Array.isArray(t) || !t.length) return null;
+L0433|   const pts = t.slice().reverse().map((x) => [Math.floor(Date.parse(x.time) / 1000), +x.price, +x.size || 0]).filter((x) => x[0] > 0 && x[1] > 0).sort((a, b) => a[0] - b[0]);
+L0434|   if (!pts.length) return null;
+L0435|   const end = Math.floor(nowS), start = Math.max(pts[0][0], end - 200), s = [];
+L0436|   let k = 0, last = pts[0][1];
+L0437|   for (let sec = start; sec <= end; sec++) { while (k < pts.length && pts[k][0] <= sec) last = pts[k++][1]; s.push(last); }
+L0438|   s.flow = flowOf(pts, end - 60);
+L0439|   return s;
+L0440| }
+L0441| async function cBasis(coin, cb) {
+L0442|   const ox = await Promise.all([
+L0443|     cGet(`https://api.kraken.com/0/public/Ticker?pair=${EX[coin][0]}`).then((j) => { try { return +Object.values(j.result)[0].c[0]; } catch { return null; } }),
+L0444|     cGet(`https://www.bitstamp.net/api/v2/ticker/${EX[coin][1]}/`).then((j) => (j ? +j.last : null)),
+L0445|     cGet(`https://api.gemini.com/v1/pubticker/${EX[coin][1]}`).then((j) => (j ? +j.last : null)),
+L0446|   ]);
+L0447|   const all = [cb, ...ox.filter((x) => x > 0)].sort((a, b) => a - b), mid = all.length >> 1;
+L0448|   return (all.length % 2 ? all[mid] : (all[mid - 1] + all[mid]) / 2) - cb;
+L0449| }
+L0450| 
+L0451| // ---- her model, line for line from the page ----
+L0452| function cModel(coin, s, target, left) {
+L0453|   if (target == null || s.length < 20) return null;
+L0454|   const n = Math.min(s.length - 1, 150), r = [];
+L0455|   for (let i = s.length - n; i < s.length; i++) r.push(Math.log(s[i] / s[i - 1]));
+L0456|   const m = r.reduce((a, b) => a + b, 0) / r.length, v = r.reduce((a, b) => a + (b - m) ** 2, 0) / r.length, sg = Math.max(Math.sqrt(v), C_FLOOR[coin]);
+L0457|   const px = s[s.length - 1];
+L0458|   let pu = cdf(Math.log(px / target) / (sg * Math.sqrt(Math.max(left, 1)) * 1.15));
+L0459|   const mom = Math.log(px / s[Math.max(0, s.length - 60)]) / (sg * Math.sqrt(60));
+L0460|   pu += Math.max(-0.03, Math.min(0.03, mom * 0.015));
+L0461|   return Math.max(0.02, Math.min(0.98, pu));
+L0462| }
+L0463| // how hard the price moved toward or against her side over the last 3 minutes (in normal-move units; negative = against her)
+L0464| const TURN_MAX = -0.5;
+L0465| function cTurn(coin, s, side) { const k = Math.min(180, s.length - 1); if (k < 60) return null;
+L0466|   const r = []; for (let i = s.length - Math.min(s.length - 1, 150); i < s.length; i++) r.push(Math.log(s[i] / s[i - 1]));
+L0467|   const m = r.reduce((a, b) => a + b, 0) / r.length, sg = Math.max(Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / r.length), C_FLOOR[coin]);
+L0468|   return (side === "UP" ? 1 : -1) * Math.log(s[s.length - 1] / s[s.length - 1 - k]) / (sg * Math.sqrt(k)); }
+L0469| const cSteady = (s, side, t, h = 12) => { const z = s.slice(-h); return z.length >= h && z.every((p) => (side === "UP" ? p >= t : p < t)); };
+L0470| function cStreak(d, now, tier = "plus") { const a = d.trades.filter((t) => !t.test && etDay(t.ts) === etDay(now) && (t.tier || "plus") === tier); let n = 0; for (let i = a.length - 1; i >= 0 && !a[i].won; i--) n++; return n; }
+L0471| // Ultimate check, same as the page: last 8 one-minute closes projected to the close land on her side of the target
+L0472| // count green/red flips in the last 12 one-minute candles (his "barcode"/chop read); null if candles can't be read
+L0473| async function cChop(coin) {
+L0474|   const raw = await cGet(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/candles?granularity=60`);
+L0475|   if (!Array.isArray(raw) || raw.length < 12) return null;
+L0476|   const bars = raw.slice(0, 12).reverse(); let flips = 0;
+L0477|   for (let i = 1; i < bars.length; i++) { const a = bars[i - 1][4] >= bars[i - 1][3], b = bars[i][4] >= bars[i][3]; if (a !== b) flips++; }
+L0478|   return flips;
+L0479| }
+L0480| async function cTrend(coin, px, basis, closeAt) {
+L0481|   const raw = await cGet(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/candles?granularity=60`);
+L0482|   if (!Array.isArray(raw) || raw.length < 9) return null;
+L0483|   const k = raw.slice(0, 200).reverse(), ys = k.slice(-8).map((x) => x[4] + basis), mx = 3.5, my = ys.reduce((a, b) => a + b, 0) / 8;
+L0484|   let nu = 0, de = 0; ys.forEach((y, i) => { nu += (i - mx) * (y - my); de += (i - mx) ** 2; });
+L0485|   return px + nu / de * Math.min(10, Math.max(0, (closeAt - k[k.length - 1][0]) / 60)) * 0.6;
+L0486| }
+L0487| 
+L0488| // ---- one look at every coin ----
+L0489| // 5.3.0 📈 records only: while a paper trade is open, keep its lowest/highest bid and its bid at 3, 2 and 1 min left
+L0490| // (Stats → 🧪 Honest check uses them to test cut-loss rules on her real record). Nothing she does depends on these.
+L0491| const TRK = new Map();
+L0492| function trk(o, bid, left) {
+L0493|   if (bid == null || !(left > 0)) return false;
+L0494|   const k = cTid(o), z = TRK.get(k) || {}, nb = (z.b3 == null) + (z.b2 == null) + (z.b1 == null);
+L0495|   for (const f of ["xlo", "xhi", "b3", "b2", "b1"]) if (z[f] == null && o[f] != null) z[f] = o[f];
+L0496|   z.xlo = z.xlo == null ? bid : Math.min(z.xlo, bid); z.xhi = z.xhi == null ? bid : Math.max(z.xhi, bid);
+L0497|   if (left <= 180 && z.b3 == null) z.b3 = bid; if (left <= 120 && z.b2 == null) z.b2 = bid; if (left <= 60 && z.b1 == null) z.b1 = bid;
+L0498|   TRK.set(k, z); Object.assign(o, z); if (TRK.size > 40) TRK.delete(TRK.keys().next().value);
+L0499|   return (z.b3 == null) + (z.b2 == null) + (z.b1 == null) < nb;   // 5.3.1: a new 3/2/1-min mark gets saved
+L0500| }
+L0501| async function cPass(env, d, B) {
+L0502|   FEED_BOOK = cArm(d).feed === "book";
+L0503|   let changed = false;
+L0504|   if (!(d.cfg && d.cfg.v530)) { d.cfg = Object.assign({}, d.cfg || {}, { feed: "book", v530: 1 }); FEED_BOOK = true; changed = true; }   // 5.3.0: her calls and cash-outs use the LIVE order book (once; Settings can switch back). On the old summary feed real money kept finding the price already gone (her 53¢ call was 82–92¢ for real), and paper cashed out at bids real money couldn't get
+L0505|   const nowMs = Date.now(), now = nowMs / 1000;
+L0506|   const mk = await Promise.all(C_COINS.map((c) => cMarket(c, nowMs)));
+L0507|   for (let i = 0; i < 4; i++) {
+L0508|     const c = C_COINS[i], m = mk[i], L = (d.last[c] = { t: Math.round(now), why: "" });
+L0509|     if (!m) { L.why = "No Kalshi market yet"; continue; }
+L0510|     const tk = m.ticker, target = Number(m.floor_strike), closeAt = Date.parse(m.close_time) / 1000, left = closeAt - now;
+L0511|     // 3.9.8: Kalshi settles on CF Benchmarks' index (60-s average), which runs ~1.6 bp above Coinbase on XRP/ETH. Each new round's
+L0512|     // target IS that index, so compare it with Coinbase's price in the same minute and keep a smooth running gap per coin.
+L0513|     if (!d.kb) d.kb = { XRP: 1.6e-4, ETH: 1.6e-4, BTC: 0.4e-4 };
+L0514|     if (!d.kbT) d.kbT = {};
+L0515|     if (cArm(d).kcal !== false && d.kbT[c] !== tk && SR < SR_MAX - 6 && target > 0) {
+L0516|       d.kbT[c] = tk; changed = true;
+L0517|       const ot = Math.round(closeAt - 900), cj = await cGet(`https://api.exchange.coinbase.com/products/${PAIR[c]}/candles?granularity=60&start=${new Date((ot - 60) * 1000).toISOString()}&end=${new Date(ot * 1000).toISOString()}`);
+L0518|       const row = Array.isArray(cj) ? cj.find((x) => x[0] === ot - 60) : null;
+L0519|       if (row) { const cb = (row[3] + row[4]) / 2, off = target / cb - 1; if (Math.abs(off) < 0.001) d.kb[c] = d.kb[c] == null ? off : d.kb[c] * 0.75 + off * 0.25; }
+L0520|     }
+L0521|     const yes = ask(m, "yes"), no = ask(m, "no");
+L0522|     Object.assign(L, { tk, target, left: Math.round(left), yes, no });
+L0523|     const oo = d.open.find((o) => o.coin === c && o.ticker === tk);
+L0524|     if (oo && !oo.test && trk(oo, bidOf(m, oo.side === "UP" ? "yes" : "no"), left)) changed = true;   // 5.3.0 records only (5.3.1: saved when a mark is new)
+L0525|     // Recover a missed real entry on later cloud looks, but only at the
+L0526|     // original signal's hard price cap and while its original time guard holds.
+L0527|     if (oo && !oo.real && !oo.sell && !oo.sold && !oo.rmskip && !oo.test && RCUR && RCUR.armed && left >= (oo.snipe ? REAL_MIN_LEFT_HI : REAL_MIN_LEFT)) {
+L0528|       const retry = await rBuy(env, RCUR, { ...oo, left }, Date.now());
+L0529|       if (retry) { const rr = retry, a0 = oo.ask; oo.rw = (rr.bought ? null : rr.missed ? (rr.ran ? "price ran to " + rr.ran + "¢ (limit " + rr.top + "¢)" : "nobody was selling at " + (rr.top || a0) + "¢") : rr.failed ? "order failed: " + String(rr.failed).slice(0, 80) : rr.skipped ? String(rr.skipped).slice(0, 120) : null); changed = true; } // 5.2.8
+L0530|       if (retry) {
+L0531|         await rSave(env, RCUR);
+L0532|         if (retry.bought) {
+L0533|           oo.real = { n: retry.bought.n, px: retry.bought.px, cost: retry.bought.cost };
+L0534|           await rTell(env, "💵 REAL BUY · " + c + " " + oo.side + " · " + retry.bought.n + " at " + Math.round(retry.bought.px * 100) + "¢ = $" + retry.bought.cost.toFixed(2) + " (recovered after a missed first attempt).");
+L0535|           changed = true;
+L0536|         } else if (retry.missed && retry.attempt >= REAL_RETRY_MAX) {
+L0537|           await rTell(env, "⚠️ REAL BUY CLOSED · " + c + " " + oo.side + ": no acceptable fill after every protected attempt. No money spent.");
+L0538|         }
+L0539|       }
+L0540|     }
+L0541|     // 5.2.21 💵 PROFIT LOCK: any real position (her own or a copy) sells as soon as it's up $1.25 after fees (scaled to your $ a trade). On her last 299 calls this beat her own cash-out rule in both halves (+$110-123 vs +$94 at $2 bets)
+L0542|     if (RCUR && MIRROR(RCUR) && oo && oo.sell) for (const pm of RCUR.pos) if (pm.tk === tk && pm.coin === c && !pm.fol && pm.side === oo.side && !pm.cw) { pm.cw = Math.max(1, (oo.sell.bid || 0) - 5); changed = true; await rSave(env, RCUR); }   // 5.2.29: 🪞 paper already cashed out: keep trying to sell real at paper's price (within 5¢)
+L0543|     if (RCUR && RCUR.auto && RCUR.armed && PROFIT_LOCK > 0 && left >= REAL_SELL_MIN_LEFT) {
+L0544|       for (const pl of RCUR.pos.filter((p) => p.tk === tk && p.coin === c && !(MIRROR(RCUR) && !p.fol))) {   // 5.2.29: 🪞 no profit lock (paper has none)
+L0545|         const bL = bidOf(m, pl.side === "UP" ? "yes" : "no"); if (bL == null) continue;
+L0546|         const want = PROFIT_LOCK * (RCUR.per || 2) / 2, b = bL / 100, gain = rr2(pl.n * b - rFeeN(pl.n, b) - pl.cost);
+L0547|         if (gain < want) continue;
+L0548|         let need = bL; for (let q = Math.round(pl.px * 100) + 1; q <= 99; q++) { const qb = q / 100; if (pl.n * qb - rFeeN(pl.n, qb) - pl.cost >= want) { need = q; break; } }
+L0549|         const ar = await rAutoSell(env, RCUR, pl, bL, Date.now(), false, need);
+L0550|         if (ar.sold || ar.failed || ar.missed || ar.gone) { await rSave(env, RCUR); changed = true; }
+L0551|         if (ar.sold) await rTell(env, "💵 PROFIT LOCKED · " + c + " " + pl.side + " · sold " + ar.sold.n + " at " + Math.round(ar.sold.px * 100) + "¢ = " + (ar.sold.pnl >= 0 ? "+" : "-") + "$" + Math.abs(ar.sold.pnl).toFixed(2) + (pl.fol ? " (🏟 arena copy)" : "") + " · took the profit instead of riding it");
+L0552|       }
+L0553|     }
+L0554|     if (RCUR && RCUR.auto && RCUR.armed && left >= REAL_SELL_MIN_LEFT) {   // 5.2.22: her cash-out came 1 s after a real BTC UP buy, Kalshi hadn't listed the position yet, the sell was skipped and never retried (BTC UP then traded 54–78¢ for a minute, and the trade rode to $0). Now a skipped cash-out stays WANTED and is retried every look while the bid pays the profit price.
+L0555|       for (const pw0 of RCUR.pos.filter((p) => p.tk === tk && p.coin === c && p.cw)) {
+L0556|         const bW = bidOf(m, pw0.side === "UP" ? "yes" : "no"); if (bW == null || bW < pw0.cw) continue;
+L0557|         const ar = await rAutoSell(env, RCUR, pw0, bW, Date.now(), false, pw0.cw);
+L0558|         if (ar.sold || ar.failed || ar.missed || ar.gone) { await rSave(env, RCUR); changed = true; }
+L0559|         if (ar.sold) await rTell(env, "💰 REAL AUTO-SELL · " + c + " " + pw0.side + " · " + ar.sold.n + " at " + Math.round(ar.sold.px * 100) + "¢ = " + (ar.sold.pnl >= 0 ? "+" : "-") + "$" + Math.abs(ar.sold.pnl).toFixed(2) + " (Oshi's cash-out, done on retry)");
+L0560|       }
+L0561|     }
+L0562|     const rp = rCashPick(RCUR, tk, c, oo);   // 5.2.14: her 💰 cash-out also sells an arena copy on the SAME side (a copy at 63¢ rode her 84¢ cash-out down to a 10¢ cut)
+L0563|     if (oo && ((!oo.sell && left >= SELL.minLeft) || (rp && left >= REAL_SELL_MIN_LEFT))) {
+L0564|       const bd = bidOf(m, oo.side === "UP" ? "yes" : "no");
+L0565|       if (bd != null && bd >= oo.ask + REAL_SELL_MINUP) {
+L0566|         const z = await cSeconds(c, now);
+L0567|         if (z && z.length >= 21) {
+L0568|           if (B[c] == null) B[c] = (cArm(d).kcal !== false && d.kb && d.kb[c] != null) ? z[z.length - 1] * d.kb[c] : await cBasis(c, z[z.length - 1]);
+L0569|           const pu = cModel(c, z.map((p) => p + B[c]), target, left), pw = pu == null ? null : oo.side === "UP" ? pu : 1 - pu;
+L0570|           if (sellSignal(oo, bd, pw, REAL_SELL_MINUP) && rp && rp.side === oo.side && (!rp.fol || bd >= Math.round(rp.px * 100) + REAL_SELL_MINUP)) {
+L0571|             const mir = MIRROR(RCUR) && !rp.fol, ar = await rAutoSell(env, RCUR, rp, bd, Date.now(), false, mir ? Math.max(1, bd - 3) : Math.round(rp.px * 100) + 6);   // 5.2.29: 🪞 sells when paper sells, at paper's price (within 3¢)
+L0572|             if (mir && ar.missed && !rp.cw) { rp.cw = Math.max(1, bd - 5); await rSave(env, RCUR); }
+L0573|             if (ar.skip && !ar.sold && !rp.cw) { rp.cw = mir ? Math.max(1, bd - 5) : Math.round(rp.px * 100) + 6; rNote(RCUR, Date.now(), "💰 Oshi called cash-out on " + c + " " + rp.side + " but the sell couldn't go yet (" + (ar.unseen ? "Kalshi hasn't listed the new position yet" : "buyers below " + rp.cw + "¢") + "). Retrying every look while the bid is " + rp.cw + "¢+."); await rSave(env, RCUR); }
+L0574|             if (ar.sold || ar.failed || ar.missed) await rSave(env, RCUR);
+L0575|             if (ar.missed && !rp.missTold) { rp.missTold = 1; await rSave(env, RCUR); await rTell(env, "⚠️ Real auto-sell missed · " + c + " " + rp.side + " at " + ar.at + "–" + ar.low + "¢ (nobody bought in that second). Retrying every look until 5 s left. If you want out now, sell it in the Kalshi app."); }
+L0576|             if (ar.sold) await rTell(env, "💰 REAL AUTO-SELL · " + c + " " + rp.side + " · " + ar.sold.n + " at " + Math.round(ar.sold.px * 100) + "¢ = " + (ar.sold.pnl >= 0 ? "+" : "-") + "$" + Math.abs(ar.sold.pnl).toFixed(2) + (rp.fol ? " (🏟 arena copy: Oshi called cash-out on the same side, profit taken)" : " (she was " + Math.round((rp.p || 0) * 100) + "% sure, under your " + RCUR.below + "%: profit taken)"));
+L0577|             else if (ar.failed) await rTell(env, "⚠️ Real auto-sell failed · " + c + " " + rp.side + ": " + ar.failed + ". Sell it in the Kalshi app if you want out.");
+L0578|           }
+L0579|           if (PAPER_TP && sellSignal(oo, bd, pw) && !oo.sell && left >= SELL.minLeft) {
+L0580|             oo.sell = { bid: bd, pw, left: Math.round(left), t: Math.round(now), pnl: sellPnl(oo, bd) }; oo.sold = 1; changed = true; // she takes the profit
+L0581|             if (!oo.test) { const held = !!(RCUR && (RCUR.pos || []).some((p) => p.coin === c && p.tk === tk)); if (held || oo.qk) { try { await pushAll(env, { title: "💰 CASH OUT · " + c + " " + oo.side + " @ " + bd + "¢", body: held ? "Oshi says take the profit. Tapping sells your " + c + " right away" : "Oshi took her profit. If you bought it in the Kalshi app, sell it there", tag: "oshi-cash-" + c, url: "/?act=cash&c=" + c + "&s=" + oo.side + "&tk=" + encodeURIComponent(tk), qa: held ? { cmd: "cashout", coin: c, tk } : null }); } catch (e) {} } }
+L0582|             const cf = cArm(d);
+L0583|             if (!oo.test && oo.called !== 0 && cf.armed && cf.alerts && cf.sell !== false && (cf.eng === 1 || oo.plus) && okHook(env.DISCORD_WEBHOOK_URL))
+L0584|               if (await cCall(env, { sell: 1, coin: c, side: oo.side, ask: oo.ask, bid: bd, n: oo.n, pw, left, pnl: oo.sell.pnl, ticker: tk })) d.sent = (d.sent || 0) + 1;
+L0585|           }
+L0586|         }
+L0587|       }
+L0588|     }
+L0589|     // v2.9.6 STOP-LOSS: cut a real position that's clearly losing and nearly out of time, to save part of the stake instead of riding it to zero. Mirror of the take-profit cash-out; uses the same proven reduce-only sell path. Gated under auto-sell (your exit manager) so turning auto off disables both exits.
+L0590|     if (STOP_ON && RCUR && RCUR.auto && RCUR.armed) {
+L0591|       const rpL = RCUR.pos.find((p) => p.tk === tk && p.coin === c && !p.fol);   // 5.2.12.7: arena copies ride exactly like the version they copy (it sells only when that version sells); 2 of 3 stop-loss cuts on copies would have won
+L0592|       if (rpL && left >= REAL_SELL_MIN_LEFT && left <= STOP_LEFT) {
+L0593|         const bdL = bidOf(m, rpL.side === "UP" ? "yes" : "no"), entry = Math.round(rpL.px * 100);
+L0594|         if (bdL != null && bdL >= STOP_FLOOR && bdL <= entry - STOP_DROP) {
+L0595|           const zz = await cSeconds(c, now);
+L0596|           if (zz && zz.length >= 21) {
+L0597|             if (B[c] == null) B[c] = (cArm(d).kcal !== false && d.kb && d.kb[c] != null) ? zz[zz.length - 1] * d.kb[c] : await cBasis(c, zz[zz.length - 1]);
+L0598|             const puL = cModel(c, zz.map((p) => p + B[c]), target, left), pwL = puL == null ? null : rpL.side === "UP" ? puL : 1 - puL;
+L0599|             if (pwL != null && pwL <= STOP_P && bdL >= Math.round(pwL * 100)) {   // 5.2.12: never dump at 10c a trade she still rates 20-30% to win
+L0600|               const ar = await rAutoSell(env, RCUR, rpL, bdL, Date.now());
+L0601|               if (ar.sold || ar.failed || ar.missed) await rSave(env, RCUR);
+L0602|               if (ar.missed && !rpL.cutMissTold) { rpL.cutMissTold = 1; await rSave(env, RCUR); await rTell(env, "⚠️ Real stop-loss missed · " + c + " " + rpL.side + " at " + ar.at + "–" + ar.low + "¢ (nobody bought that second). Retrying each look. Sell in the Kalshi app to get out now."); }
+L0603|               else if (ar.failed) await rTell(env, "⚠️ Real stop-loss couldn't sell · " + c + " " + rpL.side + ": " + ar.failed + ". Sell it in the Kalshi app if you want out.");
+L0604|               else if (ar.sold) { changed = true; await rTell(env, "✂️ REAL STOP-LOSS · " + c + " " + rpL.side + " · cut " + ar.sold.n + " at " + Math.round(ar.sold.px * 100) + "¢ = " + (ar.sold.pnl >= 0 ? "+" : "-") + "$" + Math.abs(ar.sold.pnl).toFixed(2) + " (only " + Math.round(pwL * 100) + "% to win, " + Math.round(left) + "s left — saved the rest of your stake instead of losing it all)"); }
+L0605|             }
+L0606|           }
+L0607|         }
+L0608|       }
+L0609|     }
+L0610|     if (folOn(c) && cArm(d).coins[c] !== false && cArm(d).coins[c] !== "test") { try {
+L0611|       // 5.2.12.5: tail a call from ANY qualifying 🔥 version on this coin (one real bet per coin per round). If they disagree on UP vs DOWN this round, sit it out.
+L0612|       const VS = FOL.vs[c] || [FOL.by[c]], nowF = Date.now() / 1000, bOf = (V, x) => { const bd = x.ask < 40 ? "lo" : x.ask > 74 ? "hi" : null, z = bd ? V[bd] : null; return { bnd: bd, bz: z, ok: x.ask >= FOL_MIN && (!bd || !!(x.ask >= RWIDE.lo * 100 && x.ask <= RWIDE.hi * 100 && z && z.n >= FOL_BAND_N && z.tot > 0)) }; };
+L0613|       const cands = []; for (const V of VS) for (const x of FOL.open) if (x && x.coin === c && x.id === V.id && (!FOL_ONLY || FOL_ONLY.includes(V.id)) && x.tk === tk && (x.side === "UP" || x.side === "DOWN") && nowF - (+x.t || 0) <= 90) cands.push({ V, x });
+L0614|       const split = new Set(cands.map((q) => q.x.side)).size > 1, pickF = split ? null : (cands.find((q) => bOf(q.V, q.x).ok) || cands[0] || null);
+L0615|       if (split && !RCUR.pos.some((p) => p.tk === tk && p.coin === c)) { const fk = "fols|" + tk; if (RCUR.folSkip !== fk) { RCUR.folSkip = fk; rNote(RCUR, Date.now(), "🏟 Arena versions split on " + c + " this round (some UP, some DOWN), so real money sits this one out."); await rSave(env, RCUR); } }
+L0616|       const V = pickF ? pickF.V : FOL.by[c], fb = pickF ? pickF.x : null;
+L0617|       if (fb && !RCUR.pos.some((p) => p.tk === tk && p.coin === c) && !RCUR.L.some((x) => x.tk === tk && x.coin === c && x.tier !== "manual")) {   // 5.2.13: no second copy after a cash-out in the same round
+L0618|         const { bnd, bz, ok: bOk } = bOf(V, fb);
+L0619|         if (!bOk) { const fk = "fol|" + tk; if (RCUR.folSkip !== fk) { RCUR.folSkip = fk; rNote(RCUR, Date.now(), "🏟 Arena bought " + c + " " + fb.side + " at " + fb.ask + "¢: " + (fb.ask < FOL_MIN ? "copies only buy at " + FOL_MIN + "¢+ (real copies under 60¢ lost $17.22 over 64 trades)" : fb.ask < RWIDE.lo * 100 || fb.ask > RWIDE.hi * 100 ? "outside 15–85¢" : "its " + (bnd === "lo" ? "under-40¢" : "over-74¢") + " bets on " + c + " aren't proven yet (" + (bz ? bz.n + " so far, " + (bz.tot >= 0 ? "+" : "-") + "$" + Math.abs(bz.tot).toFixed(2) : "none yet") + "; needs " + FOL_BAND_N + "+ and up)") + ", so this one stays paper."); await rSave(env, RCUR); } }
+L0620|         else { const fair = Math.max(fb.ask, Math.min(99, +fb.fair || fb.ask)), fo = { coin: c, side: fb.side, ask: fb.ask, maxp: fb.ask, p: fair / 100, edge: (fair - fb.ask) / 100, left, target, ticker: tk, closeAt, ts: now, tier: "follow", snipe: 0, fol: V.id, wide: !!bnd };
+L0621|           if (FOL_PAUSE) { const fk = "folP|" + tk; if (RCUR.folSkip !== fk) { RCUR.folSkip = fk; rNote(RCUR, Date.now(), "⏸ Arena copy paused: " + c + " " + fb.side + " at " + fb.ask + "¢ (" + V.name + ") stays paper."); await rSave(env, RCUR); } } else {
+L0622|           const rr = await rBuy(env, RCUR, fo, Date.now());
+L0623|           if (rr) { await rSave(env, RCUR); changed = true;
+L0624|             if (rr.bought) await rTell(env, "💵 REAL BUY · " + c + " " + fb.side + " · " + rr.bought.n + " at " + Math.round(rr.bought.px * 100) + "¢ = $" + rr.bought.cost.toFixed(2) + " (🏟 copying " + V.name + ", " + (V.how === "strong" ? "💪 strong" : "🏁 proven") + " on " + c + " · arena wallet $" + folWallet(RCUR).left.toFixed(2) + " left)");
+L0625|             else if (rr.failed) await rTell(env, "⚠️ Real buy failed · " + c + " " + fb.side + " (arena copy): " + rr.failed);
+L0626|             else if (rr.missed && rr.attempt === 1) await rTell(env, rr.ran ? "💵 Arena copy skipped · " + c + " " + fb.side + ": price already ran to " + rr.ran + "¢ (limit " + rr.top + "¢). Retrying while it's in range." : "💵 Arena copy missed · " + c + " " + fb.side + ": nobody selling at " + (rr.top || fb.ask) + "¢. Retrying.");
+L0627|             else if (rr.skipped && rr.brake) { const bk = rDay(Date.now()) + "|" + rr.skipped.slice(0, 14); if (RCUR.brakeTold !== bk) { RCUR.brakeTold = bk; await rSave(env, RCUR); await rTell(env, "🛡 Real money safety · " + rr.skipped + ". The arena keeps trading on paper."); } } } } } }
+L0628|       const rpF = RCUR.pos.find((p) => p.tk === tk && p.coin === c && p.fol);
+L0629|       const fsF = rpF ? FOL.sold.filter((x) => x && x.coin === c && x.id === rpF.fol && x.tk === tk && x.side === rpF.side) : [], bdT = rpF ? bidOf(m, rpF.side === "UP" ? "yes" : "no") : null;
+L0630|       const tpOnly = fsF.length > 0 && fsF.every((x) => x.how === "tp"), tpHold = TP_HOLD && tpOnly && !(bdT != null && bdT >= Math.round(rpF.px * 100) + REAL_SELL_MINUP);   // 5.2.22: the arena TOOK PROFIT at its own (cheaper) price, but real money paid more and isn't up yet → selling = a fee loss (BTC DOWN 72→72 = -$0.08, then it won). Hold; profit lock / Kalshi's result decide. Cut / stop / time sells are still followed.
+L0631|       if (rpF && tpHold) { const hk = "tph|" + tk; if (RCUR.folSkip !== hk) { RCUR.folSkip = hk; rNote(RCUR, Date.now(), "🏟 Arena took profit on " + c + " " + rpF.side + ", but real money bought higher (" + Math.round(rpF.px * 100) + "¢) and isn't up 10¢ yet, so it holds instead of selling for a fee loss."); await rSave(env, RCUR); } }
+L0632|       if (rpF && !tpHold && left >= REAL_SELL_MIN_LEFT && fsF.length > 0) {
+L0633|         const bdF = bidOf(m, rpF.side === "UP" ? "yes" : "no");
+L0634|         if (bdF != null && bdF >= 1) { const ar = await rAutoSell(env, RCUR, rpF, bdF, Date.now());
+L0635|           if (ar.sold || ar.failed || ar.missed || ar.gone) { await rSave(env, RCUR); changed = true; }
+L0636|           if (ar.sold) await rTell(env, "💰 REAL SELL · " + c + " " + rpF.side + " · " + ar.sold.n + " at " + Math.round(ar.sold.px * 100) + "¢ = " + (ar.sold.pnl >= 0 ? "+" : "-") + "$" + Math.abs(ar.sold.pnl).toFixed(2) + " (🏟 the arena version you copy sold, so real money sold too)");
+L0637|           else if (ar.failed && !rpF.folFailTold) { rpF.folFailTold = 1; await rSave(env, RCUR); await rTell(env, "⚠️ Arena-copy sell failed · " + c + " " + rpF.side + ": " + ar.failed + ". Retrying each look; sell in the Kalshi app if you want out now."); } } }
+L0638|     } catch (e) { console.log("arena follow", String(e)); } }
+L0639|     if (oo || d.done[c] === tk || d.trades.some((t) => t.coin === c && t.ticker === tk)) { L.why = "Already traded this window"; continue; }
+L0640|     const cMode = cArm(d).coins[c], testMode = cMode === "test";
+L0641|     if (cMode === false) { L.why = c + " is switched off (Settings)"; continue; } // her open trades still get cash-out checks above
+L0642|     if (left > C_CFG.maxLeft) { L.why = "Too early. Oshi calls only from 7:00 to 3:00 left"; continue; }
+L0643|     if (left < C_CFG.minLeft) { L.why = "Under 3 min left. Sitting out"; continue; }
+L0644|     // cheap gate first: neither side priced 50–74¢ means no trade is possible, so skip the price download
+L0645|     if (![yes, no].some((a) => a != null && a >= 40 && a <= 69)) { L.why = "Prices " + (yes ?? "--") + "¢ / " + (no ?? "--") + "¢ are outside 40–69¢"; continue; }   // 5.3.2: was 74
+L0646|     const s0 = await cSeconds(c, now);
+L0647|     if (!s0 || s0.length < 21) { L.why = "Warming up (not enough recent prices)"; continue; }
+L0648|     if (B[c] == null) B[c] = (cArm(d).kcal !== false && d.kb && d.kb[c] != null) ? s0[s0.length - 1] * d.kb[c] : await cBasis(c, s0[s0.length - 1]);
+L0649|     const s = s0.map((p) => p + B[c]), pu = cModel(c, s, target, left);
+L0650|     if (pu == null) { L.why = "Warming up"; continue; }
+L0651|     const side = pu >= 0.5 ? "UP" : "DOWN", ps = side === "UP" ? pu : 1 - pu, a0 = side === "UP" ? yes : no;
+L0652|     Object.assign(L, { side, ps: Math.round(ps * 1000) / 1000, ask: a0, px: s[s.length - 1] });
+L0653|     if (a0 == null) { L.why = "No Kalshi price yet"; continue; }
+L0654|     const a = a0 / 100, edge = ps - a - 0.07 * a * (1 - a);
+L0655|     L.edge = Math.round(edge * 1000) / 1000;
+L0656|     let tier = tierOf(ps, a0, edge);
+L0657|     if (tier && cArm(d).strict === true && (ps < STRICT.minP || left >= STRICT.maxLeft)) { L.tier = tier; L.why = "🎯 Strict mode: waits for 65%+ sure and under 10 min left (now " + Math.round(ps * 100) + "%, " + Math.floor(left / 60) + " min)"; continue; }
+L0658|     const fA = s0.flow && s0.flow.buy + s0.flow.sell > 0 ? (side === "UP" ? s0.flow.f : -s0.flow.f) : null;
+L0659|     let trE = null;
+L0660|     if (tier === "plus") {   // 5.1 ULTIMATE: 40-49¢ = 62%+ & +10¢ with buyers/sellers not against her; 50-69¢ also needs flow +20% and the trend; skips 50-59¢ at 70%+ (her losing pocket)
+L0661|       if (a0 < 50) { if (!(fA != null && fA >= CLASSIC_FLOW)) tier = "classic"; } else if (a0 < 60 && ps >= 0.70) tier = "classic";
+L0662|       else if (!(fA != null && fA >= PLUS_FLOW)) tier = "classic"; // strong rules, but the money isn't moving her way yet
+L0663|       else { trE = await cTrend(c, s[s.length - 1], B[c], closeAt); if (!(trE != null && (side === "UP" ? trE >= target : trE < target))) tier = "classic"; } // and the chart must point her way
+L0664|     }
+L0665|     if (tier === "classic" && !(fA != null && fA >= CLASSIC_FLOW)) { L.tier = "classic"; L.why = "Skipped: buyers/sellers aren't with her" + (fA != null ? " (" + Math.round(fA * 100) + "%)" : ""); continue; }
+L0666|     const TN = tier === "plus" ? "Ultimate" : "Classic";
+L0667|     if (!tier) {
+L0668|       L.why = whyNot(ps, a0, edge);
+L0669|       const ep = entryMax(ps, "plus"), ec = entryMax(ps, "classic"), best = ep != null ? ep : ec;
+L0670|       if (best != null && a0 > best) {
+L0671|         L.entry = { side, ep, ec, now: a0 }; L.why = "Waiting for a better price: " + side + " is a buy at " + best + "¢ or less (now " + a0 + "¢)";
+L0672|         if (!d.watch || typeof d.watch !== "object") d.watch = {};
+L0673|         const cf = cArm(d), show = cf.eng === 1 ? best : ep;
+L0674|         if (!testMode && a0 - best <= 10 && left <= 720 && d.watch[c] !== tk && show != null && cf.armed && cf.alerts && cf.watch !== false && okHook(env.DISCORD_WEBHOOK_URL)) {
+L0675|           d.watch[c] = tk; changed = true;
+L0676|           if (await cCall(env, { watch: 1, coin: c, side, ps, now: a0, ep, ec: cf.eng === 1 ? ec : null, left, target, price: s[s.length - 1], ticker: tk })) d.sent = (d.sent || 0) + 1;
+L0677|         }
+L0678|       }
+L0679|       continue;
+L0680|     }
+L0681|     L.tier = tier;
+L0682|     if (cStreak(d, now, tier) >= C_CFG.maxLoss) { L.why = TN + " paused for today after 4 losses in a row"; continue; }
+L0683|     if (tier === "classic") {
+L0684|       const cf0 = cArm(d);
+L0685|       if (cf0.armed && cf0.eng === 0) { L.why = "Classic setup skipped (armed on Ultimate: Ultimate trades only)"; continue; }
+L0686|       if (d.open.filter((o) => o.closeAt === closeAt && o.side === side).length >= TIER.classic.maxSame) { L.why = "Classic skipped: already 2 " + side + " trades this round (coins move together)"; continue; }
+L0687|     }
+L0688|     if (!cSteady(s, side, target, tier === "plus" && a0 < 50 ? TIER.classic.hold : TIER[tier].hold)) { L.why = TN + " setup. Waiting for the price to hold its side"; continue; }
+L0689|     const big = tier === "plus" && edge >= 0.2 && ps >= 0.8, n = Math.max(1, Math.floor(C_CFG.stake * (big ? 2 : 1) / a));
+L0690|     const px = s[s.length - 1], tr = trE != null ? trE : await cTrend(c, px, B[c], closeAt), agree = tr != null && (side === "UP" ? tr >= target : tr < target);
+L0691|     const o = { coin: c, side, ask: a0, n, p: ps, edge, left, target, ticker: tk, closeAt, ts: now, seen: 1, tier, maxp: entryMax(ps, tier), plus: tier === "plus" ? 1 : 0, agree: agree ? 1 : 0, cloud: 1, flow: s0.flow && s0.flow.buy + s0.flow.sell > 0 ? Math.round((side === "UP" ? s0.flow.f : -s0.flow.f) * 100) / 100 : null };
+L0692|     if (testMode) o.test = 1;
+L0693|     const spm = cArm(d).sniper, spT = spm === "lock" ? LOCK_P : SNIPE_P; o.snipe = ps >= SNIPE_P ? 1 : 0; o.lock = ps >= LOCK_P ? 1 : 0;
+L0694|     let snipeOff = false; // 5.2.4: "Which calls" in Settings is the one real-money filter
+L0695|     if (spm !== false && ps >= spT) { o.flips = await cChop(c); o.calm = o.flips == null || o.flips < CHOP_MAX ? 1 : 0; if (!o.calm) { o.chopped = 1; } }
+L0696|     d.open.push(o); d.done[c] = tk; changed = true;
+L0697|     L.why = (testMode ? "🧪 test (no call): " : TN + ": ") + "bought " + side + " ×" + n + " at " + a0 + "¢";
+L0698|     if (false) o.rw = "real money follows the arena on " + c + " (" + (FOL.vs[c] || [FOL.by[c]]).length + " 🔥 version" + ((FOL.vs[c] || []).length === 1 ? "" : "s") + ", best: " + FOL.by[c].name + ")";
+L0699|     else if (RCUR && RCUR.armed && !testMode) { // 3.9.7: back to 2.9.5 — real money follows every posted call (tiers + the +EV price cap still guard it)
+L0700|       const rr = await rBuy(env, RCUR, o, Date.now());
+L0701|       o.rw = rr ? (rr.bought ? null : rr.missed ? (rr.ran ? "price ran to " + rr.ran + "¢ (limit " + rr.top + "¢)" : "nobody was selling at " + (rr.top || a0) + "¢") : rr.failed ? "order failed: " + String(rr.failed).slice(0, 80) : rr.skipped ? String(rr.skipped).slice(0, 120) : null) : "not a pick for your real-money setting"; // 5.2.8
+L0702|       if (rr) {
+L0703|         await rSave(env, RCUR);
+L0704|         if (rr.bought) { o.real = { n: rr.bought.n, px: rr.bought.px, cost: rr.bought.cost }; await rTell(env, "💵 REAL BUY · " + c + " " + side + " · " + rr.bought.n + " at " + Math.round(rr.bought.px * 100) + "¢ = $" + rr.bought.cost.toFixed(2) + " (" + (tier === "plus" ? "💙 Ultimate" : "⚪ Classic") + "). Held to Kalshi's result."); }
+L0705|         else if (rr.missed) await rTell(env, rr.ran ? "💵 Real buy skipped · " + c + " " + side + ": price already ran to " + rr.ran + "¢ (limit " + rr.top + "¢). No money spent." : "💵 Real buy missed · " + c + " " + side + ": nobody was selling at " + (rr.top || a0) + "¢ or less. No money spent.");
+L0706|         else if (rr.failed) await rTell(env, "⚠️ Real buy failed · " + c + " " + side + ": " + rr.failed);
+L0707|         else if (rr.skipped && rr.brake) { const bk = rDay(Date.now()) + "|" + rr.skipped.slice(0, 14); if (RCUR.brakeTold !== bk) { RCUR.brakeTold = bk; await rSave(env, RCUR); await rTell(env, "🛡 Real money safety · " + rr.skipped + ". Paper trades and Discord calls keep going."); } }
+L0708|       }
+L0709|     }
+L0710|     if (FEED_BOOK) o.bk = a0; else if (!testMode) { try { const bj = await cGet(bookUrl(tk)), mb = bj ? bookOverlay(m, bj) : null, ba = mb && mb.book_live ? ask(mb, side === "UP" ? "yes" : "no") : null; if (ba) o.bk = ba; } catch (e) {} }   // 5.3.0 records only: what real money would have paid
+L0711|     if (!testMode) { const rwhy = !liveKeys(env) ? "real money idle: Kalshi API keys not set" : !rPinOk(env) ? "real money idle: no PIN set (Settings)" : !(RCUR && RCUR.armed) ? "real money idle: not armed (flip the switch in Settings)" : null; if (rwhy) L.why += " · 💤 " + rwhy; }
+L0712|     const cf = cArm(d);
+L0713|     if (snipeOff && o.tier !== "plus") { o.rmskip = 1;   // 5.1.6: Ultimate calls are never benched from real-money retries (the old Sniper flag gave 62-69% Ultimate calls one single try)
+L0714|       L.why += o.chopped ? " · 〰️ real money sat out: choppy market (" + o.flips + " flips)" : " · real money sat out: under " + Math.round(spT * 100) + "% sure"; }
+L0715|     if (!testMode && !o.real && (o.plus || o.p >= 0.72 || o.edge >= REAL_EDGE_PICK)) { o.qk = 1; try { await pushAll(env, { title: (o.ask <= 60 ? "🟢 " : o.ask <= 67 ? "🟡 " : "🔴 ") + o.ask + "¢ · " + o.coin + " " + o.side, body: "👆 Tap to tail\nHer price " + o.ask + "¢ (" + (o.ask <= 60 ? "cheap" : o.ask <= 67 ? "fair" : "pricey") + ") · pays +" + Math.round((100 - o.ask) / o.ask * 100) + "% if it wins\n" + (o.p ? Math.round(o.p * 100) + "% sure · " : "") + (o.plus ? "💙 Ultimate" : "⚪ Classic") + "\nBuys with real money · refuses over " + ((o.maxp || o.ask) + 4) + "¢", tag: "oshi-call-" + o.coin, url: "/?act=tail&c=" + o.coin + "&s=" + o.side + "&tk=" + encodeURIComponent(o.ticker), qa: { cmd: "tail", coin: o.coin, side: o.side, tk: o.ticker, lim: o.maxp || o.ask } }); } catch (e) {} }
+L0716|     if (!testMode && cf.armed && cf.alerts && (cf.eng === 1 || o.plus) && okHook(env.DISCORD_WEBHOOK_URL)) {
+L0717|       const r = await cCall(env, { ...o, price: px });
+L0718|       o.called = r ? 1 : 0; if (r) d.sent = (d.sent || 0) + 1;
+L0719|     }
+L0720|   }
+L0721|   return changed;
+L0722| }
+L0723| 
+L0724| // ---- grading: Kalshi's official result; if Kalshi has none after 30 min, the 1-minute candle before the close; drop after 2 h ----
+L0725| async function cSettle(d, now) {
+L0726|   let changed = false;
+L0727|   const keep = [];
+L0728|   for (const o of d.open) {
+L0729|     if (now < o.closeAt) { keep.push(o); continue; }
+L0730|     if (d.trades.some((t) => cTid(t) === cTid(o))) { changed = true; continue; }
+L0731|     let won = null, final = null, graded = "kalshi";
+L0732|     SR++; const kr = await result(o.ticker);
+L0733|     if (kr && kr.result) { won = (o.side === "UP") === (kr.result === "yes"); final = kr.value; }
+L0734|     else if (now - o.closeAt >= 1800) {
+L0735|       const c0 = Math.floor(o.closeAt / 60) * 60 - 60;
+L0736|       const raw = await cGet(`https://api.exchange.coinbase.com/products/${PAIR[o.coin]}/candles?granularity=60&start=${new Date(c0 * 1000).toISOString()}&end=${new Date((c0 + 60) * 1000).toISOString()}`);
+L0737|       const row = Array.isArray(raw) && raw.find((x) => x[0] === c0);
+L0738|       if (row) { final = row[4]; won = o.side === "UP" ? final >= o.target : final < o.target; graded = "estimate"; }
+L0739|       else if (now - o.closeAt > 7200) { d.voided = (d.voided || 0) + 1; changed = true; continue; }
+L0740|     }
+L0741|     if (won == null) { keep.push(o); continue; }
+L0742|     { const z = TRK.get(cTid(o)); if (z) for (const f of ["xlo", "xhi", "b3", "b2", "b1"]) if (o[f] == null && z[f] != null) o[f] = z[f]; }   // 5.3.1 records only
+L0743|     const a = o.ask / 100, fee = 0.07 * a * (1 - a) * o.n, pnl = won ? o.n * (1 - a) - fee : -o.n * a - fee;
+L0744|     if (o.sold && o.sell && Number.isFinite(o.sell.pnl)) d.trades.push({ ...o, won: o.sell.pnl > 0, pnl: o.sell.pnl, final, graded: "sold", heldWon: won, heldPnl: pnl }); // cashed out; keeps what holding would have done
+L0745|     else d.trades.push({ ...o, won, pnl, final, graded });
+L0746|     changed = true;
+L0747|   }
+L0748|   d.open = keep;
+L0749|   return changed;
+L0750| }
+L0751| 
+L0752| // ---- Discord, same look as the page's calls ----
+L0753| async function cCall(env, o) {
+L0754|   const fake = new Request("https://oshi.cloud/api/alert", { method: "POST", headers: { origin: "https://oshi.cloud", "content-type": "application/json" }, body: JSON.stringify(o.sell || o.watch ? o : { coin: o.coin, side: o.side, ask: o.ask, p: o.p, edge: o.edge, left: o.left, target: o.target, price: o.price, ticker: o.ticker, n: o.n, plus: !!o.plus, agree: !!o.agree, flow: o.flow, maxp: o.maxp }) });
+L0755|   SR++;
+L0756|   try { const r = await alertHandler(fake, new URL(fake.url), env); return r.ok; } catch { return false; }
+L0757| }
+L0758| 
+L0759| // ===== 2.0: REAL MONEY on your own Kalshi account (off until you turn it on with your PIN and "REAL MONEY") =====
+L0760| // Secrets on this Worker (Settings > Variables and Secrets): KALSHI_KEY_ID, KALSHI_PRIVATE_KEY, PIN (6+ digits). Optional KALSHI_DEMO=yes.
+L0761| // Only the cloud engine places real orders: right after one of her paper buys, a real buy of the same side, at her price or better,
+L0762| // "fill now or cancel" (never a resting order). Held to Kalshi's result. Your keys are only used to sign requests to Kalshi.
+L0763| // Guards: $ per trade, a daily loss limit (stops new trades for the day), max real trades a day, Ultimate only unless you choose both,
+L0764| // a hard 40–74¢ price guard, one real order per round per coin, wrong-PIN lockout, and an OFF button that needs no PIN.
+L0765| const RLIM = { per: [1, 25], day: [2, 100], max: [1, 50], below: [55, 95], plusX: [1, 2] };
+L0766| const RDEF = { armed: false, auto: true, below: 95, per: 6, day: 24, max: 15, tiers: "plus", plusX: 1, pos: [], L: [], tried: [], buyAttempts: {}, pend: null, err: null, note: null, fails: 0, lockUntil: 0, armedAt: 0, skimAt: 0, skimTold: 0 };
+L0767| // ---- 2.7.2 safety brakes for real money ----
+L0768| function rCashPick(R, tk, c, oo) { if (!R || !R.auto) return null;   // which real position her 💰 cash-out may sell: her own (as before), or an arena copy on the same side as her open call
+L0769|   return R.pos.find((p) => p.tk === tk && p.coin === c && !p.fol && (MIRROR(R) || (p.p == null ? 1 : p.p) * 100 < R.below)) || R.pos.find((p) => p.tk === tk && p.coin === c && p.fol && oo && !oo.test && p.side === oo.side && (oo.p || 1) * 100 < R.below) || null; }
+L0770| const WEEK_STOP = 10;
+L0771| const PROFIT_LOCK = 1.25;
+L0772| const TP_HOLD = false;   // 5.2.23: OFF again. The arena 'sells at value' when Kalshi pays MORE than the contract is worth, so holding after it sells keeps an overpriced bet (ETH UP held at 28¢ -> -$1.76 instead of a small loss). Copies sell with the arena again.   // 5.2.21: $ profit (after fees, at $2 a trade) that locks in a real win right away. 0 = off
+L0773| const FOL_ONLY = ["bestCv", "g3"];   // 5.2.19: copy ONLY the steady cash-out versions (🔥 Best edge · sell at value: 398 trades, 85% won, up on all 4 coins; 🧬 calm + guard ✦ sells at value: 85% won, up on all 4). The 41-59% long-shot versions swing too hard for real money
+L0774| const COPY_REST = false;
+L0775| const OPEN_HOURS = true;   // 5.2.13: real money takes her calls overnight and on weekends too (last 10 days: overnight +$8, weekends +$11 more at $2 bets)
+L0776| function rBrake(R, o, now) {
+L0777|   const wd = new Date(now).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short" });
+L0778|   const etHour = +new Date(now).toLocaleString("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" }).trim();
+L0779|   const isWknd = wd === "Sat" || wd === "Sun";
+L0780|   const overnight = !isWknd && etHour < 9;
+L0781|   // LIQUIDITY CLOCK - stricter as books thin: weekday 9am-midnight = every call | weekday overnight = 70%+ sniper (or Ultimate) | weekend = Ultimate only. +EV cap + loss stops always apply.
+L0782|   if (!OPEN_HOURS && isWknd && o.tier !== "plus" && o.tier !== "follow" && R.tiers !== "classic" && R.tiers !== "all" && R.wkPlus !== false) return "weekend: thin market, real money takes Ultimate calls only (Classic loses on weekends). Paper + Discord keep going.";
+L0783|   if (!OPEN_HOURS && overnight && o.tier !== "plus" && !(o.p >= SNIPE_P) && R.tiers !== "all" && R.wkPlus !== false) return "overnight: thin market, real money takes 70%+ sniper (or Ultimate) calls only. Paper + Discord keep going.";
+L0784|   if (o.tier === "follow") {   // 5.2.12.5 🏟 ARENA WALLET: copies of the arena run on their own $20 (Settings: folBank). It replaces the weekly stop for copies,
+L0785|     // so Oshi's own losses never block them, and copies stop for good once the wallet can't pay for the next bet. 3 copy losses in a row = rest for the day.
+L0786|     const w = folWallet(R); if (w.left < (R.per || 2)) return "the 🏟 arena wallet is down to $" + Math.max(0, w.left).toFixed(2) + " of $" + w.bank + " (copies made " + (w.pnl >= 0 ? "+" : "-") + "$" + Math.abs(w.pnl).toFixed(2) + "), so arena copies stop until you top it up";
+L0787|     const day0 = rDay(now), F = R.L.filter((x) => x.day === day0 && x.tier === "follow" && (x.t || 0) >= (R.folFrom || 0)); /* 5.2.12.9: only copies since the wallet started count */ let k0 = 0; for (let i = F.length - 1; i >= 0 && F[i].pnl < 0; i--) k0++;
+L0788|     if (COPY_REST && k0 >= 3) return "the last 3 arena copies today lost, so copies rest until tomorrow";   // 5.2.17: off. Losses in a row don't predict the next one, and the rest made copies miss 6 of 7 winning arena calls. The 🏟 wallet still caps copy losses
+L0789|     return null; }
+L0790|   const day = rDay(now), T = R.L.filter((x) => x.day === day && x.tier !== "manual" && x.tier !== "follow"); let k = 0; // 5.2.3: only her own trades count, never your tails (5.2.12.5: nor arena copies)
+L0791|   for (let i = T.length - 1; i >= 0 && T[i].pnl < 0; i--) k++;
+L0792|   if (k >= 3 && !MIRROR(R)) return "her last 3 real trades today lost, so her auto-trading rests until tomorrow (your own taps still work)";
+L0793|   const wk = R.L.filter((x) => now - x.t < 7 * 86400000 && x.tier !== "follow").reduce((a, x) => a + x.pnl, 0), cap = Math.max(WEEK_STOP, (R.day || 5) * 2);
+L0794|   if (wk <= -cap) return "real money is down $" + (-wk).toFixed(2) + " over the last 7 days (limit $" + cap + "), so it pauses until that recovers";
+L0795|   return null;
+L0796| }
+L0797| function folWallet(R) { const bank = +R.folBank > 0 ? +R.folBank : 20, from = R.folFrom || 0;
+L0798|   const pnl = rr2(R.L.filter((x) => x.tier === "follow" && (x.t || 0) >= from).reduce((a, x) => a + (x.pnl || 0), 0)), open = rr2(R.pos.filter((p) => p.fol).reduce((a, p) => a + (p.cost || 0), 0));
+L0799|   return { bank, pnl, open, left: rr2(bank + pnl - open) }; }
+L0800| const REAL_EDGE_PICK = 0.12; // 5.2.4: "Best edge" mode: her calls worth 12¢+ more than they cost after fees (best group in her record, both halves)
+L0801| const REAL_SLIP = 4;   // 5.1.5: real money pays at most 4¢ over her call (12¢ let a 53¢ call fill at 61¢ and ate the edge)
+L0802| const REAL_SLIP_OLD = 12;   // v2.9.5: wider fill window (was 6) so real money catches more fast movers — the +EV ceiling + 74c hard cap still block any losing price
+L0803| const REAL_MIN_EDGE = 0.04; // real money fills up to a 4¢ edge (more trades), still +EV; edit to tighten
+L0804| const REAL_SKIP_COINS = new Set(["SOL"]); // 5.2.22: SOL off for real money again (you asked: real SOL went 2 of 8, -$8.35, the worst coin on real money); paper + arena keep SOL; // 5.2.5: SOL allowed again (86–95% won lately on both bots); add a coin here to keep it paper-only // lower-confidence real buys may pay up to 6¢ over her paper price; her best (Sniper) calls may pay up to her edge-max price, both still under 74¢
+L0805| const REAL_MIN_LEFT = 120, REAL_MIN_LEFT_HI = 75, REAL_SELL_MIN_LEFT = 5, CHOP_MAX = 6, REAL_SELL_MINUP = 10; // 5.2.12: same +10c rule as her own cash-out (was 6)
+L0806| const REAL_RETRY_MAX = 10, REAL_RETRY_GAP = 10000; // v2.9.7: hunt for a fill far longer — up to 10 tries, 10s apart, spread across the whole eligible window (was 4 tries / 20s) so real money catches many more fills; the +EV price caps + stop-loss keep each one safe
+L0807| const STOP_ON = false;   // 5.2.13: stop-loss OFF. On her last 450 calls it would have cut 82 trades and 24 of them came back to WIN (net -$33 at $2 bets)
+L0808| const STOP_P = 0.30, STOP_LEFT = 240, STOP_FLOOR = 7, STOP_DROP = 10; // v2.9.6 real-money stop-loss: cut a clearly-lost, late position (<=30% to win, <=4min left, >=10c underwater, bid>=7c) to save part of the stake instead of losing it all
+L0809| const RHARD = { lo: 0.40, hi: 0.74 };
+L0810| const MIRROR = (R) => !!R && R.tiers === "mirror", MIRROR_SLIP = 3;   // 5.2.29: 🪞 real money copies paper exactly: same calls, same moment, same cash-out
+L0811| let BALT = 0;
+L0812| async function balReq(env) {   // 5.2.29: Kalshi allows 1 balance read a second (own bucket, no burst): space them out and retry a 429
+L0813|   let x = null;
+L0814|   for (let i = 0; i < 4; i++) { const w = BALT + 1050 - Date.now(); if (w > 0) await new Promise((r) => setTimeout(r, w)); BALT = Date.now(); x = await liveReq(env, "GET", "/portfolio/balance"); if (!x || x.st !== 429) return x; }
+L0815|   return x;
+L0816| }
+L0817| const REAL_MAX_ASK = 69;   // 5.2.27: real money buys her calls (not arena copies) only at 69¢ or less. Paper 444 calls: 40s +$1.95/call, 50s +$0.95, 60s +$0.50, 70–74¢ +$0.14
+L0818| const RWIDE = { lo: 0.15, hi: 0.85 }, FOL_BAND_N = 10, FOL_MIN = 60;   // 5.2.28: arena copies only buy at 60¢+ (real copies 45-59¢: 25 trades, -$5.38; 60¢+: 23 trades, +$3.92). 5.2.26: arena copies only buy at 45¢+ (real copies under 45¢: 39 trades, -$11.84; 45¢+: 38 trades, about even)
+L0819|    // 5.2.12.5: arena copies may go to 15–85¢, only where the proven version's own bets at that price (under 40¢ / over 74¢) number 10+ on that coin and are up
+L0820| const rr2 = (x) => Math.round(x * 100) / 100, rFee = (p) => 0.07 * p * (1 - p), rFeeN = (n, p) => Math.ceil(0.07 * n * p * (1 - p) * 100) / 100;
+L0821| const rPin = (env) => String((env && env.PIN) || "").trim();
+L0822| const rPinOk = (env) => { const p = rPin(env); return p.length >= 6 && !/^(\d)\1+$/.test(p) && p !== "123456"; };
+L0823| const rDay = (ms) => etDay(ms / 1000);
+L0824| async function rLoad(env) { let z = null; try { z = await env.OSHI.get("real", "json"); } catch {} const R = Object.assign({}, RDEF, z || {}); for (const k of ["pos", "L", "tried"]) if (!Array.isArray(R[k])) R[k] = [];
+L0825|   if (!R.buyAttempts || typeof R.buyAttempts !== "object" || Array.isArray(R.buyAttempts)) R.buyAttempts = {};
+L0826|   if (!R.v21) { R.below = 95; R.tiers = "both"; R.max = Math.max(R.max || 0, 10); R.plusX = 2; R.v21 = 1; }
+L0827|   if (!R.v394) R.v394 = 1;
+L0828|   if (!R.v397) { R.auto = true; R.v397 = 1; }
+L0829|   if (!R.v5129) { R.folBank = 10; R.folFrom = Date.now(); R.v5129 = 1; } if (!R.v5218) { R.folBank = rr2((+R.folBank > 0 ? +R.folBank : 20) + 10); R.v5218 = 1; }   /* 5.2.18: you added $10 to the 🏟 arena wallet (once) */   // 5.2.12.9: fresh $10 arena wallet from now = the most copies can ever lose (you asked: "most I want to lose is $10")
+L0830|   if (!R.v5229) { R.tiers = "mirror"; R.auto = true; R.max = Math.max(+R.max || 0, 50); R.v5229 = 1; }   // 5.2.29: 🪞 copy paper exactly (you asked: real money should trade exactly like paper). Money limits ($ a trade, daily stop) stay yours
+L0831|   if (!R.v514) { R.per = 6; R.day = 24; R.max = 15; R.tiers = "plus"; R.plusX = 1; R.auto = true; R.v514 = 1; }   // 5.1.4: your new defaults, applied ONCE ($6 a trade, Ultimate only, 1x, $24 daily stop, 15 a day, auto-sell on); later Settings changes stick   // 3.9.7: auto-sell back on like 2.9.5
+L0832|   RBASE.set(R, z ? JSON.parse(JSON.stringify(z)) : {});
+L0833|   return R; }
+L0834| // 3.9.3: merge-save. The every-minute job holds its copy for ~40 s; a plain save wiped out anything you did meanwhile
+L0835| // (your unlock, a setting, a tail or cash-out record). Now each save only writes what THIS copy changed and keeps the rest.
+L0836| const RBASE = new WeakMap();
+L0837| const rJ = (x) => JSON.stringify(x === undefined ? null : x);
+L0838| const rKey = (x) => (x && (x.tk || "")) + "|" + (x && (x.t || ""));
+L0839| function rMergeList(B, O, S) {
+L0840|   B = Array.isArray(B) ? B : []; O = Array.isArray(O) ? O : []; S = Array.isArray(S) ? S : [];
+L0841|   const bm = new Map(B.map((x) => [rKey(x), rJ(x)])), om = new Map(O.map((x) => [rKey(x), x]));
+L0842|   const gone = new Set([...bm.keys()].filter((k) => !om.has(k)));
+L0843|   const mine = O.filter((x) => bm.get(rKey(x)) !== rJ(x));
+L0844|   const out = S.filter((x) => !gone.has(rKey(x)));
+L0845|   for (const x of mine) { const i = out.findIndex((y) => rKey(y) === rKey(x)); if (i >= 0) out[i] = x; else out.push(x); }
+L0846|   return out.sort((a, b) => (a.t || 0) - (b.t || 0));
+L0847| }
+L0848| async function rSave(env, R) {
+L0849|   const B = RBASE.get(R); let S = null;
+L0850|   if (B) { try { S = await env.OSHI.get("real", "json"); } catch {} }
+L0851|   if (B && S) {
+L0852|     for (const k of new Set([...Object.keys(R), ...Object.keys(S)])) {
+L0853|       const r = rJ(R[k]), b = rJ(B[k]), s = rJ(S[k]);
+L0854|       if (s === b || s === r) continue;                 // nobody else changed it
+L0855|       if (r === b) R[k] = S[k];                          // only the other copy changed it: take theirs
+L0856|       else if (k === "pos" || k === "L") R[k] = rMergeList(B[k], R[k], S[k]).slice(-400);
+L0857|       else if (k === "tried") R[k] = [...new Set([...(S[k] || []), ...(R[k] || [])])].slice(-120);
+L0858|       // anything else changed on both sides: this copy's newer value wins
+L0859|     }
+L0860|   }
+L0861|   await env.OSHI.put("real", JSON.stringify(R)); RBASE.set(R, JSON.parse(JSON.stringify(R)));
+L0862| }
+L0863| function rStats(R, now, own) {   // 5.2.13: own=true counts only HER trades (arena copies have their own wallet, so they never use up her daily limit or her 10-a-day)
+L0864|   const d = rDay(now), T = R.L.filter((x) => x.day === d && !(own && x.tier === "follow")), P = R.pos.filter((p) => !(own && p.fol));
+L0865|   return { day: d, n: T.length + P.filter((p) => p.day === d).length + (R.pend ? 1 : 0), pnl: rr2(T.reduce((a, x) => a + x.pnl, 0)), risk: rr2(P.reduce((a, p) => a + p.cost, 0)) };
+L0866| }
+L0867| function rNote(R, now, m) { R.note = { t: now, m }; R.notes = (Array.isArray(R.notes) ? R.notes : []).concat([{ t: now, m }]).slice(-40); }   // 5.1.6: keep the last 40 so every skip/miss can be checked
+L0868| const RMEMO = {};
+L0869| const liveBase = (env) => String(env.KALSHI_DEMO || "").trim().toLowerCase() === "yes" ? "https://demo-api.kalshi.co" : "https://api.elections.kalshi.com";
+L0870| const keyIdOf = (env) => { const r = String((env && env.KALSHI_KEY_ID) || ""), m = r.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i); return m ? m[0] : r.trim(); };
+L0871| const liveKeys = (env) => !!(env && String(env.KALSHI_KEY_ID || "").trim() && String(env.KALSHI_PRIVATE_KEY || "").trim());
+L0872| const lvB64 = (u) => { let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); };
+L0873| const lvLen = (n) => n < 128 ? [n] : n < 256 ? [0x81, n] : n < 65536 ? [0x82, n >> 8, n & 255] : [0x83, n >> 16, (n >> 8) & 255, n & 255];
+L0874| async function liveKey(env) {   // your private key, read from the Cloudflare secret (never shown or sent anywhere except to sign Kalshi requests)
+L0875|   const pem = String(env.KALSHI_PRIVATE_KEY || ""), ck = pem.length + "|" + pem.slice(-48);
+L0876|   if (RMEMO.lkey && RMEMO.lkey.ck === ck) return RMEMO.lkey;
+L0877|   if (/PUBLIC\s+KEY/i.test(pem)) throw new Error("KALSHI_PRIVATE_KEY holds a PUBLIC key. It needs the PRIVATE key file (its first line says BEGIN PRIVATE KEY or BEGIN RSA PRIVATE KEY)");
+L0878|   if (/ENCRYPTED/i.test(pem)) throw new Error("KALSHI_PRIVATE_KEY is password-protected. Make a new key on Kalshi and paste its file as downloaded");
+L0879|   if (/^\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$/i.test(pem)) throw new Error("KALSHI_PRIVATE_KEY holds a Key ID. The Key ID goes in KALSHI_KEY_ID; KALSHI_PRIVATE_KEY needs the long key file text");
+L0880|   const body = pem.replace(/[-\u2010-\u2015\u2212]{2,}\s*(BEGIN|END)[A-Z0-9 ]*?KEY\s*[-\u2010-\u2015\u2212]{2,}/gi, "").replace(/(BEGIN|END)\s+(RSA\s+|EC\s+)?PRIVATE\s+KEY/gi, "").replace(/\\[nr]/g, "").replace(/[^A-Za-z0-9+/=]/g, "");   // v49: long dashes and missing dashes too
+L0881|   if (body.length < 60) throw new Error("KALSHI_PRIVATE_KEY doesn't look like a Kalshi key file (it has only " + body.length + " key characters; a full key has about 1,600). Paste the whole file, including the BEGIN and END lines");
+L0882|   let der; try { const b2 = body.replace(/=[^]*$/, ""), pad = b2.length % 4 === 1 ? b2.slice(0, -1) : b2; der = Uint8Array.from(atob(pad + "===".slice(0, (4 - pad.length % 4) % 4)), (ch) => ch.charCodeAt(0)); } catch (e) { throw new Error("KALSHI_PRIVATE_KEY couldn't be read (" + body.length + " key characters). Paste the whole key file exactly as downloaded"); }
+L0883|   if (der[0] !== 0x30) throw new Error("KALSHI_PRIVATE_KEY is not a private key file (" + body.length + " key characters). Check that only the key file text is in that secret");
+L0884|   { let decl = null; if (der[1] & 0x80) { const nb = der[1] & 0x7f; let x = 0; for (let i = 0; i < nb; i++) x = x * 256 + der[2 + i]; decl = x + 2 + nb; } else decl = der[1] + 2;   // v49: how long the key says it is
+L0885|     if (der.length < decl) throw new Error("KALSHI_PRIVATE_KEY is cut off: Cloudflare has " + body.length + " key characters, about " + Math.round((1 - der.length / decl) * 100) + "% is missing. Copy the WHOLE key again, all the way down to the END line, and replace the secret");
+L0886|     if (der.length > decl) der = der.slice(0, decl); }
+L0887|   const hl = (der[1] & 0x80) ? 2 + (der[1] & 0x7f) : 2; let alg = "RSA";
+L0888|   if (der[hl] === 0x02 && der[hl + 1] === 0x01 && der[hl + 2] === 0x00 && der[hl + 3] === 0x02) {   // "BEGIN RSA PRIVATE KEY" (PKCS#1): wrap it the way the browser crypto wants (PKCS#8)
+L0889|     const head = [0x02, 0x01, 0x00, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x04].concat(lvLen(der.length));
+L0890|     const top = [0x30].concat(lvLen(head.length + der.length)), w = new Uint8Array(top.length + head.length + der.length);
+L0891|     w.set(top, 0); w.set(head, top.length); w.set(der, top.length + head.length); der = w;
+L0892|   } else { for (let i = hl; i < Math.min(der.length - 5, hl + 24); i++) if (der[i] === 0x06 && der[i + 1] === 0x03 && der[i + 2] === 0x2b && der[i + 3] === 0x65 && der[i + 4] === 0x70) { alg = "Ed25519"; break; } }
+L0893|   let key; try { key = await crypto.subtle.importKey("pkcs8", der, alg === "RSA" ? { name: "RSA-PSS", hash: "SHA-256" } : { name: "Ed25519" }, false, ["sign"]); }
+L0894|   catch (e) { throw new Error("KALSHI_PRIVATE_KEY couldn't be loaded (" + String(e.message || e).slice(0, 60) + "; " + body.length + " key characters, a full key has about 1,600). Some characters were changed or lost when it was copied: copy the key again and replace the secret."); }
+L0895|   RMEMO.lkey = { ck, key, alg }; return RMEMO.lkey;
+L0896| }
+L0897| async function liveReq(env, method, path, body) {   // a signed Kalshi request (your Key ID + a signature made with your private key)
+L0898|   const k = await liveKey(env), ts = String(Date.now()), msg = new TextEncoder().encode(ts + method + "/trade-api/v2" + path.split("?")[0]);
+L0899|   const sig = await crypto.subtle.sign(k.alg === "RSA" ? { name: "RSA-PSS", saltLength: 32 } : { name: "Ed25519" }, k.key, msg);
+L0900|   let r; try { r = await fetch(liveBase(env) + "/trade-api/v2" + path, { method, headers: { "KALSHI-ACCESS-KEY": keyIdOf(env), "KALSHI-ACCESS-TIMESTAMP": ts, "KALSHI-ACCESS-SIGNATURE": lvB64(new Uint8Array(sig)), "Content-Type": "application/json", "Accept": "application/json" }, body: body ? JSON.stringify(body) : undefined }); }
+L0901|   catch (e) { return { ok: false, st: 0, net: true, j: { message: "no answer from Kalshi (" + String(e.message || e).slice(0, 60) + ")" } }; }
+L0902|   const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : {}; } catch (e) { j = { raw: t.slice(0, 160) }; }
+L0903|   return { ok: r.ok, st: r.status, j };
+L0904| }
+L0905| const liveErr = (x) => "Kalshi " + (x.st || "offline") + ": " + String((x.j && ((x.j.error && (x.j.error.message || x.j.error.code)) || x.j.message || x.j.raw)) || "no details").slice(0, 120) + (x.st === 401 ? " (check KALSHI_KEY_ID and KALSHI_PRIVATE_KEY)" : "");
+L0906| 
+L0907| // 3.8.5: Kalshi splits your cash across "exchange shards" (crypto markets trade on shard 2). The Kalshi app moves cash
+L0908| // over by itself; bot orders don't, so Kalshi says "insufficient balance" while your total shows plenty. Before each buy,
+L0909| // make sure the market's shard holds enough, and if not, move just the shortfall (+$0.50) over from your other shards.
+L0910| const SHARD_OF = {};
+L0911| async function rShardOf(env, tk) {
+L0912|   if (SHARD_OF[tk] != null) return SHARD_OF[tk];
+L0913|   try { const r = await fetch("https://api.elections.kalshi.com/trade-api/v2/markets/" + encodeURIComponent(tk), { headers: UA }); if (r.ok) { const j = await r.json(), m = j && (j.market || j), ix = m && m.exchange_index != null ? Number(m.exchange_index) : NaN; if (Number.isInteger(ix) && ix >= 0) return (SHARD_OF[tk] = ix); } } catch {}
+L0914|   return /^KX(BTC|ETH|SOL|XRP|DOGE)/.test(tk) ? 2 : 0;   // crypto series live on shard 2 per Kalshi's docs
+L0915| }
+L0916| const rShardBals = (j) => { const o = {}; for (const b of (j && j.balance_breakdown) || []) { const ix = Number(b.exchange_index), v = parseFloat(b.balance); if (Number.isInteger(ix) && Number.isFinite(v)) o[ix] = v; } return o; };
+L0917| async function rFundShard(env, tk, need) {
+L0918|   const ix = await rShardOf(env, tk);
+L0919|   const b0 = await balReq(env);
+L0920|   if (!b0.ok) return { ok: false, why: "couldn't read balance: " + liveErr(b0) };
+L0921|   const bals = rShardBals(b0.j); if (!Object.keys(bals).length) return { ok: true, ix, skip: "no breakdown" };
+L0922|   const have = bals[ix] || 0; if (have >= need) return { ok: true, ix, have };
+L0923|   const short = rr2(need - have + 0.5);
+L0924|   const src = Object.keys(bals).map(Number).filter((k) => k !== ix).sort((a, b) => bals[b] - bals[a])[0];
+L0925|   if (src == null || !(bals[src] > 0)) return { ok: false, ix, why: "only $" + have.toFixed(2) + " on Kalshi's crypto shard and nothing to move over" };
+L0926|   const amt = Math.min(short, Math.floor(bals[src] * 100) / 100);
+L0927|   if (amt + have < need) return { ok: false, ix, why: "not enough cash on Kalshi: $" + have.toFixed(2) + " on the crypto shard + $" + bals[src].toFixed(2) + " elsewhere, the order needs $" + need.toFixed(2) };
+L0928|   const t = await liveReq(env, "POST", "/portfolio/intra_exchange_instance_transfer", { source: "event_contract", destination: "event_contract", source_exchange_shard: src, destination_exchange_shard: ix, amount: Math.round(amt * 10000) });
+L0929|   if (!t.ok) return { ok: false, ix, why: "couldn't move $" + amt.toFixed(2) + " to the crypto shard: " + liveErr(t) + " " + JSON.stringify(t.j).slice(0, 160) };
+L0930|   for (let i = 0; i < 6; i++) {   // the transfer is processed asynchronously: wait until it lands (about a second)
+L0931|     await new Promise((r) => setTimeout(r, 400 + i * 200));
+L0932|     const b = await balReq(env); if (!b.ok) continue;
+L0933|     const v = rShardBals(b.j)[ix] || 0; if (v >= need) return { ok: true, ix, moved: amt, have: v };
+L0934|   }
+L0935|   return { ok: true, ix, moved: amt, slow: true };
+L0936| }
+L0937| // a real "fill now or cancel" buy at your limit price or better
+L0938| async function rOrder(env, tk, side, n, lim, cid, manual, wide) {
+L0939|   const LO = manual ? 0.02 : wide ? RWIDE.lo : RHARD.lo, HI = manual ? 0.99 : wide ? RWIDE.hi : RHARD.hi;   // 4.0: your own taps can buy at any price · 5.2.12.5: arena copies whose cheap/pricey bets are proven: 15–85¢
+L0940|   if (!Number.isFinite(lim) || lim < LO - 1e-9 || lim > HI + 1e-9) return { ok: false, net: false, err: "blocked by the " + Math.round(LO * 100) + "–" + Math.round(HI * 100) + "¢ guard (" + Math.round(lim * 100) + "¢)" };
+L0941|   if (String(cid).indexOf("oshi-") !== 0 || !(n >= 1 && n <= 200)) return { ok: false, net: false, err: "blocked by the order guard" };
+L0942|   const yes = side === "UP" ? lim : 1 - lim, px = Math.min(0.99, Math.max(0.01, Math.round(yes * 100) / 100));
+L0943|   const body = { ticker: tk, client_order_id: cid, side: side === "UP" ? "bid" : "ask", count: String(Math.floor(n)), price: px.toFixed(2), time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross", post_only: false, cancel_order_on_pause: true, reduce_only: false };
+L0944|   let fund = null; try { fund = await rFundShard(env, tk, rr2(Math.floor(n) * (lim + rFee(lim)) + 0.05)); } catch (e) { fund = { ok: false, why: String(e.message || e).slice(0, 100) }; }
+L0945|   if (fund && !fund.ok && /not enough cash/.test(fund.why || "")) return { ok: false, net: false, err: fund.why };
+L0946|   const x = await liveReq(env, "POST", "/portfolio/events/orders", body);
+L0947|   // 3.5.3: if Kalshi rejects that order form (e.g. "insufficient balance" while you DO have money), retry once with Kalshi's standard
+L0948|   // buy-YES / buy-NO order. The first order was rejected outright (nothing filled), so this can never double-buy.
+L0949|   if (false) {
+L0950|     const c2 = Math.round(lim * 100), b2 = { ticker: tk, client_order_id: cid + "b", action: "buy", side: side === "UP" ? "yes" : "no", count: n, type: "limit", time_in_force: "immediate_or_cancel" };
+L0951|     if (side === "UP") b2.yes_price = c2; else b2.no_price = c2;
+L0952|     const y = await liveReq(env, "POST", "/portfolio/orders", b2);
+L0953|     if (y.ok) {
+L0954|       const o = (y.j && y.j.order) || y.j || {}, num = (...v) => { for (const z of v) { const q = parseFloat(z); if (Number.isFinite(q)) return q; } return 0; };
+L0955|       const f = Math.floor(num(o.fill_count_fp, o.fill_count, o.taker_fill_count) + 1e-9);
+L0956|       const cost = o.taker_fill_cost_dollars != null ? num(o.taker_fill_cost_dollars) + num(o.maker_fill_cost_dollars) : (num(o.taker_fill_cost) + num(o.maker_fill_cost)) / 100;
+L0957|       const fees = o.taker_fees_dollars != null ? num(o.taker_fees_dollars) + num(o.maker_fees_dollars) : (num(o.taker_fees) + num(o.maker_fees)) / 100;
+L0958|       return { ok: true, oid: o.order_id, filled: f, px: f > 0 && cost > 0 ? Math.round(cost / f * 10000) / 10000 : null, fee: f > 0 ? fees / f : 0, via: "standard" };
+L0959|     }
+L0960|     return { ok: false, st: y.st, net: !!y.net || y.st >= 500, err: liveErr(y) + " (standard order) · first try: " + liveErr(x) };
+L0961|   }
+L0962|   if (!x.ok) return { ok: false, st: x.st, net: !!x.net || x.st >= 500, err: liveErr(x) + (fund ? " · crypto shard: " + (fund.ok ? (fund.moved ? "moved $" + fund.moved.toFixed(2) + " over" + (fund.slow ? " (still arriving)" : "") : "had $" + (fund.have != null ? fund.have.toFixed(2) : "?")) : fund.why) : "") + " · Kalshi said: " + JSON.stringify(x.j).slice(0, 300) + " · sent: " + JSON.stringify({ side: body.side, count: body.count, price: body.price, tif: body.time_in_force }) };
+L0963|   const J = (x.j && x.j.order) || x.j || {}, f = parseFloat(J.fill_count_fp || J.fill_count || "0") || 0, avg = parseFloat(J.average_fill_price || J.average_fill_price_dollars || "0") || 0, fee = parseFloat(J.average_fee_paid || J.average_fee_paid_dollars || "0") || 0;
+L0964|   return { ok: true, oid: J.order_id, filled: Math.floor(f + 1e-9), px: f > 0 && avg > 0 ? Math.round((side === "UP" ? avg : 1 - avg) * 10000) / 10000 : null, fee };
+L0965| }
+L0966| // a real "fill now or cancel" SELL of contracts you hold, at the bid or better (reduce-only: it can never open a new position)
+L0967| async function rSellOrder(env, p, n, bid, cid, noReduce) {
+L0968|   if (!(n >= 1 && n <= p.n) || String(cid).indexOf("oshi-s-") !== 0 || !(bid >= 1 && bid <= 99)) return { ok: false, net: false, err: "blocked by the sell guard" };
+L0969|   const b = bid / 100, yes = p.side === "UP" ? b : 1 - b, px = Math.min(0.99, Math.max(0.01, Math.round(yes * 100) / 100));
+L0970|   const body = { ticker: p.tk, client_order_id: cid, side: p.side === "UP" ? "ask" : "bid", count: String(Math.floor(n)), price: px.toFixed(2), time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross", post_only: false, cancel_order_on_pause: true, reduce_only: !noReduce };
+L0971|   const x = await liveReq(env, "POST", "/portfolio/events/orders", body);
+L0972|   if (false) { // 3.6 (retired: Kalshi turned the old orders off): same fallback as buys — Kalshi's standard "sell YES / sell NO" of what you hold
+L0973|     const b2 = { ticker: p.tk, client_order_id: cid + "b", action: "sell", side: p.side === "UP" ? "yes" : "no", count: n, type: "limit", time_in_force: "immediate_or_cancel" };
+L0974|     if (p.side === "UP") b2.yes_price = bid; else b2.no_price = bid;
+L0975|     const y = await liveReq(env, "POST", "/portfolio/orders", b2);
+L0976|     if (!y.ok) return { ok: false, st: y.st, net: !!y.net || y.st >= 500, err: liveErr(y) + " (standard sell) · first try: " + liveErr(x) };
+L0977|     const o = (y.j && y.j.order) || y.j || {}, num = (...v) => { for (const z of v) { const q = parseFloat(z); if (Number.isFinite(q)) return q; } return 0; };
+L0978|     const f = Math.min(n, Math.floor(num(o.fill_count_fp, o.fill_count, o.taker_fill_count) + 1e-9));
+L0979|     const got = o.taker_fill_cost_dollars != null ? num(o.taker_fill_cost_dollars) + num(o.maker_fill_cost_dollars) : (num(o.taker_fill_cost) + num(o.maker_fill_cost)) / 100;
+L0980|     const fees = o.taker_fees_dollars != null ? num(o.taker_fees_dollars) + num(o.maker_fees_dollars) : (num(o.taker_fees) + num(o.maker_fees)) / 100;
+L0981|     return { ok: true, filled: f, px: f > 0 && got > 0 ? got / f : b, fee: f > 0 ? fees / f : 0 };
+L0982|   }
+L0983|   if (!x.ok) return { ok: false, st: x.st, net: !!x.net || x.st >= 500, err: liveErr(x) };
+L0984|   const J = (x.j && x.j.order) || x.j || {}, f = Math.floor((parseFloat(J.fill_count_fp || J.fill_count || "0") || 0) + 1e-9), avg = parseFloat(J.average_fill_price || J.average_fill_price_dollars || "0") || 0, fee = parseFloat(J.average_fee_paid || J.average_fee_paid_dollars || "0") || 0;
+L0985|   return { ok: true, filled: Math.min(f, n), px: f > 0 && avg > 0 ? (p.side === "UP" ? avg : 1 - avg) : b, fee, raw: JSON.stringify(J).slice(0, 160) };
+L0986| }
+L0987| // 4.1.2: what Kalshi says you hold in this market (positive = UP/YES, negative = DOWN/NO), or null if it couldn't be read
+L0988| async function rHeld(env, tk) {
+L0989|   let x; try { x = await liveReq(env, "GET", "/portfolio/positions?ticker=" + encodeURIComponent(tk) + "&count_filter=position"); } catch { return null; }
+L0990|   if (!x || !x.ok) return null;
+L0991|   if (!x.j || !Array.isArray(x.j.market_positions)) return null;   // unexpected reply: unknown, never "you hold nothing"
+L0992|   const mp = x.j.market_positions.find((m) => m.ticker === tk);
+L0993|   if (!mp) return 0;
+L0994|   const v = parseFloat(mp.position_fp != null ? mp.position_fp : mp.position);
+L0995|   return Number.isFinite(v) ? v : null;
+L0996| }
+L0997| // the lowest price you must accept so the book can absorb n contracts (walks the real bids, deepest first)
+L0998| async function rFloorFor(tk, side, n) {
+L0999|   try { const r = await fetch("https://api.elections.kalshi.com/trade-api/v2/markets/" + encodeURIComponent(tk) + "/orderbook?depth=12", { headers: UA }); if (!r.ok) return null;
+L1000|     const j = await r.json(), o = j && (j.orderbook_fp || j.orderbook), arr = ((o && (side === "UP" ? (o.yes_dollars || o.yes) : (o.no_dollars || o.no))) || []).map((x) => [Math.round(parseFloat(x[0]) * (String(x[0]).indexOf(".") >= 0 ? 100 : 1)), parseFloat(x[1])]).filter((x) => x[0] > 0 && x[1] > 0).sort((a, b) => b[0] - a[0]);
+L1001|     let got = 0; for (const [p, q] of arr) { got += q; if (got >= n) return { best: arr[0][0], floor: p }; }
+L1002|     return arr.length ? { best: arr[0][0], floor: arr[arr.length - 1][0], thin: got } : null; } catch { return null; }
+L1003| }
+L1004| async function rAutoSell(env, R, p, bid, now, manual, minTop) {
+L1005|   let r = null, used = bid;
+L1006|   // 4.1.2: check Kalshi's real position first, price the sell off the real book, retry once if nothing fills
+L1007|   const [held, bk0] = await Promise.all([rHeld(env, p.tk), rFloorFor(p.tk, p.side, p.n)]);   // 4.1.3: both at once (faster)
+L1008|   if (held != null) { const mine = p.side === "UP" ? held : -held;
+L1009|     if (!(mine >= 1) && !manual && now < (p.close || 0)) return { skip: true, unseen: true };   // 5.2.20: Kalshi's position list can lag right after a buy (an XRP DOWN win got dropped 3 min after buying): keep it, settle it at the close
+L1010|     if (!(mine >= 1)) { R.pos = R.pos.filter((x) => x !== p); rNote(R, now, "Kalshi shows no " + p.coin + " " + p.side + " position (already sold or settled) — removed from Oshi's open trades."); return { gone: true }; }
+L1011|     if (mine < p.n) { const f0 = Math.floor(mine) / p.n; p.cost = rr2(p.cost * f0); p.n = Math.floor(mine); } }
+L1012|   if (minTop && bk0 && bk0.best < minTop) return { skip: true, best: bk0.best };   // 5.2.12: live buyers are below the profit price: hold, check again next look
+L1013|   const bk = bk0, drop = manual ? 6 : 3;
+L1014|   const top = bk ? bk.best : bid; used = manual ? Math.max(1, Math.min(top - 1, Math.max(top - drop, bk ? bk.floor : top - 2))) : Math.max(1, top - drop);   // 5.1.5: auto cash-outs sell within 3¢ of the best buyer only (no dumping down a thin book); the rest is retried next look
+L1015|   SR++; r = await rSellOrder(env, p, p.n, used, "oshi-s-" + now + "-0");
+L1016|   if (r && r.ok && !(r.filled > 0) && held != null) {   // nothing filled although Kalshi says you hold it: one more try, deeper, without the reduce-only cap (count is capped to what you hold)
+L1017|     used = Math.max(1, top - (manual ? 10 : 5)); try { await rFundShard(env, p.tk, rr2(p.n * (1 - used / 100) + 0.1)); } catch {} SR++; const r2 = await rSellOrder(env, p, p.n, used, "oshi-s-" + now + "-1", true); if (r2 && (r2.ok || !r.ok)) r = r2; }
+L1018|   if (!r || !r.ok) { R.err = { t: now, m: "Auto-sell: " + (r ? r.err : "no price") }; return { failed: r ? r.err : "no price" }; }
+L1019|   if (!(r.filled > 0)) { rNote(R, now, "Sell missed " + p.coin + " " + p.side + " at " + top + "–" + used + "¢ (Kalshi holds " + (held == null ? "?" : Math.abs(held)) + ") · Kalshi said: " + (r.raw || "")); return { missed: true, at: top, low: used, held, raw: r.raw }; }
+L1020|   const share = r.filled / p.n, cost = rr2(p.cost * share), fee = r.fee > 0 ? rr2(r.fee * r.filled) : rFeeN(r.filled, r.px), got = rr2(r.filled * r.px - fee), pnl = rr2(got - cost);
+L1021|   R.L = R.L.concat([{ t: now, day: p.day, coin: p.coin, side: p.side, n: r.filled, px: p.px, cost, pnl, tier: p.tier, tk: p.tk, sold: Math.round(r.px * 100) }]).slice(-400);
+L1022|   if (r.filled >= p.n) R.pos = R.pos.filter((x) => x !== p); else { p.n -= r.filled; p.cost = rr2(p.cost - cost); }
+L1023|   rNote(R, now, "Auto-sold " + p.coin + " " + p.side + ": " + r.filled + " at " + Math.round(r.px * 100) + "¢ = " + (pnl >= 0 ? "+" : "-") + "$" + Math.abs(pnl).toFixed(2));
+L1024|   return { sold: { n: r.filled, px: r.px, pnl, left: p.n - (r.filled >= p.n ? p.n : 0) } };
+L1025| }
+L1026| // right after a paper buy in the cloud: the same trade with real money (if it's on and every guard passes)
+L1027| function rMoneyText(j) {
+L1028|   const parts = []; { const sb = rShardBals(j), ks = Object.keys(sb); if (ks.length) parts.push("by shard: " + ks.map((k) => (k === "2" ? "crypto(2)" : "#" + k) + " $" + sb[k].toFixed(2)).join(", ")); }
+L1029|   for (const [k, v] of Object.entries(j || {})) {
+L1030|     const n = Number(v); if (!Number.isFinite(n) || /ts$|time/i.test(k)) continue;
+L1031|     parts.push(k.replace(/_/g, " ") + " $" + (/dollars/i.test(k) ? n : n / 100).toFixed(2)); // cents, or dollars when the name says so
+L1032|   }
+L1033|   return parts.join(" · ") || "no money fields (raw: " + JSON.stringify(j).slice(0, 120) + ")";
+L1034| }
+L1035| async function rOrdersText(env) {
+L1036|   let o; try { o = await liveReq(env, "GET", "/portfolio/orders?status=resting&limit=200"); } catch (e) { return "open orders: couldn't check (" + String(e.message || e).slice(0, 80) + ")"; }
+L1037|   if (!o.ok) return "open orders: couldn't check (" + liveErr(o) + ")";
+L1038|   const L = (o.j && o.j.orders) || [];
+L1039|   if (!L.length) return "no open orders";
+L1040|   let held = 0; for (const x of L) { const c = Number(x.remaining_count ?? x.remaining_count_fp ?? x.count ?? 0), p = Number(x.yes_price_dollars ?? x.no_price_dollars ?? (x.yes_price != null ? x.yes_price / 100 : x.no_price != null ? x.no_price / 100 : 0)); if (c > 0 && p > 0) held += c * p; }
+L1041|   return L.length + " open order" + (L.length > 1 ? "s" : "") + " in Kalshi" + (held > 0 ? " (about $" + held.toFixed(2) + " held aside)" : "") + ": cancel unused ones in the Kalshi app";
+L1042| }
+L1043| async function rMoney(env) {
+L1044|   let x; try { x = await balReq(env); } catch (e) { return { ok: false, text: String(e.message || e) }; }
+L1045|   if (!x.ok) return { ok: false, text: liveErr(x) };
+L1046|   return { ok: true, bal: (x.j.balance || 0) / 100, text: rMoneyText(x.j) + " · " + (await rOrdersText(env)) };
+L1047| }
+L1048| // --- worst-hours real-money guard (New York / East-coast time): real money pauses in the historically weak window; paper keeps trading ---
+L1049| const RG_DEF = { hourGuard: true };  // pause real money ONLY in individual HOURS that are proven net-losers in her OWN record
+L1050| const etHour = (t) => +new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date(t)) % 24;
+L1051| let BADHRS = new Set();
+L1052| function computeBadHrs(d) { const blk = {}; for (const t of (d && d.trades) || []) { if (!t || t.pnl == null || t.test) continue; const ms = (t.ts || t.closeAt || 0) * 1000; if (!ms) continue; const b = etHour(ms); (blk[b] = blk[b] || { n: 0, pnl: 0 }); blk[b].n++; { const cost = (t.n || 0) * (t.ask || 0) / 100; blk[b].pnl += t.pnl * (cost > 20 ? 5 / cost : 1); } } /* 5.1.1: judged at $5 stakes */ const bad = new Set(); for (const b in blk) if (blk[b].n >= 12 && blk[b].pnl < 0 && blk[b].pnl / blk[b].n <= -0.3) bad.add(+b); return bad; }   // v2.9.5: per-HOUR bench, but only a REAL bleeder (12+ trades, net-negative AND losing 30c+ per trade) so good hours are not benched on noise/variance
+L1053| function rHourSkip(R, now) { if (R && R.tiers === "all") return null; const g = Object.assign({}, RG_DEF, (R && R.guards) || {}); if (!g.hourGuard) return null; const b = etHour(now); if (BADHRS && BADHRS.has(b)) return ("the " + b + ":00 ET hour is a net loser in her own record (10+ trades): real money paused this hour, paper keeps trading so it can recover"); return null; }
+L1054| 
+L1055| async function rBuy(env, R, o, now) {
+L1056|   if (!R.armed || !liveKeys(env) || !rPinOk(env)) return null;
+L1057|   if (MIRROR(R) && (o.tier === "follow" || o.test)) return null;   // 5.2.29: 🪞 only her own paper calls
+L1058|   if (R.tiers === "manual") return null; // 3.1: manual mode — only your 💵 Tail taps buy
+L1059|   if (o.tier !== "manual" && ((R.pos || []).some((p) => p.tk === o.ticker && p.coin === o.coin) || (R.L || []).some((x) => x.tk === o.ticker && x.coin === o.coin && x.tier !== "manual" && (o.tier === "follow" || x.tier !== "follow")))) return null;   // 5.2.13.1: one real bet at a time per coin; no buying back in after a cash-out. A copy that already exited never blocks HER own call
+L1060|   if (o.tier !== "follow" && !MIRROR(R)) { const hs = rHourSkip(R, now); if (hs) {   // 5.2.12.5: Oshi's bad-hour guard is about her own record, not the arena's
+L1061|     R.guardNote = { t: now, m: hs }; if (!R.guardTold || now - R.guardTold > 3 * 3600000) { R.guardTold = now; try { await rTell(env, "⏸ " + hs); } catch (e) {} } return null; } }
+L1062|   if (!MIRROR(R) && REAL_SKIP_COINS.has(o.coin)) return { skipped: o.coin + " is off for real money (weakest coin — paper only)" };
+L1063|   if (o.tier !== "follow" && !MIRROR(R) && o.ask > REAL_MAX_ASK) return { skipped: o.coin + " " + o.side + " at " + o.ask + "¢: real money only buys her calls at " + REAL_MAX_ASK + "¢ or less (70¢+ calls made about 14¢ each on paper, too thin after fees) — paper only" };   // 5.2.27
+L1064|   if (R.tiers === "classic" && o.tier === "plus") return null; // 3.8.4: Classic only
+L1065|   if (R.tiers === "edge" && o.tier !== "follow" && !(o.edge >= REAL_EDGE_PICK)) return null; // 5.2.4: Best edge: only 12¢+ edge calls
+L1066|   if (R.tiers !== "both" && R.tiers !== "classic" && R.tiers !== "all" && R.tiers !== "edge" && R.tiers !== "mirror" && o.tier !== "plus") return null;
+L1067|   const key = o.coin + "|" + o.ticker;
+L1068|   // Never duplicate an already-open or unresolved real position/order.
+L1069|   if (R.pos.some((p) => p.tk === o.ticker && p.coin === o.coin) || (R.pend && R.pend.tk === o.ticker)) return null;
+L1070|   if (!R.buyAttempts || typeof R.buyAttempts !== "object") R.buyAttempts = {};
+L1071|   let prior = R.buyAttempts[key];
+L1072|   // Migrate old one-shot misses: old builds put every attempt in R.tried,
+L1073|   // including unfilled orders. Allow a bounded recovery cycle for those.
+L1074|   if (!prior && R.tried.includes(key)) {
+L1075|     R.tried = R.tried.filter((x) => x !== key);
+L1076|     prior = R.buyAttempts[key] = { count: 1, last: 0 };
+L1077|   }
+L1078|   if (R.tried.includes(key)) return null;
+L1079|   if (prior && prior.count >= REAL_RETRY_MAX) { R.tried = R.tried.concat([key]).slice(-120); return null; }
+L1080|   if (prior && now - prior.last < REAL_RETRY_GAP) return null;
+L1081|   const attempt = (prior ? prior.count : 0) + 1;
+L1082|   R.buyAttempts[key] = { count: attempt, last: now };
+L1083|   const attemptKeys = Object.keys(R.buyAttempts);
+L1084|   if (attemptKeys.length > 120) {
+L1085|     attemptKeys.sort((a, b) => (R.buyAttempts[a].last || 0) - (R.buyAttempts[b].last || 0));
+L1086|     for (const oldKey of attemptKeys.slice(0, attemptKeys.length - 120)) delete R.buyAttempts[oldKey];
+L1087|   }
+L1088|   await rSave(env, R); // persist the attempt before contacting Kalshi
+L1089|   const slip = MIRROR(R) ? MIRROR_SLIP : o.snipe ? 99 : REAL_SLIP; // her best calls get the full edge room so fast winners fill; weaker calls stay tight
+L1090|   const wide = o.tier === "follow" && !!o.wide, HIc = o.tier === "follow" ? Math.round((wide ? RWIDE.hi : RHARD.hi) * 100) : Math.min(Math.round(RHARD.hi * 100), MIRROR(R) ? 99 : REAL_MAX_ASK);   // 5.2.27: her calls never pay over 69¢
+L1091|   let rMaxP = Number.isFinite(+o.maxp) ? +o.maxp : o.ask; { const _hi = HIc; for (let c = _hi; c > rMaxP; c--) { const a = c / 100, e = o.p - a - 0.07 * a * (1 - a); if (e >= REAL_MIN_EDGE) { rMaxP = c; break; } } } const cap = Math.max(o.ask, Math.min(o.ask + slip, rMaxP, HIc));
+L1092|   // live price right before ordering (the paper price is a few seconds old by now)
+L1093|   let live = null; try { SR++; const b0 = await kBookJ(o.ticker); if (b0) { const m0 = bookOverlay({ ticker: o.ticker }, b0); live = ask(m0, o.side === "UP" ? "yes" : "no"); } } catch {}
+L1094|   if (live != null && live > cap) { const m = "Real buy skipped " + o.coin + " " + o.side + ": the price already ran to " + live + "¢ (her limit " + cap + "¢). No order sent."; rNote(R, now, m); if (attempt >= REAL_RETRY_MAX) R.tried = R.tried.concat([key]).slice(-120); return { missed: true, top: cap, ran: live, attempt }; }
+L1095|   const top = live != null ? Math.min(cap, Math.max(live + 1, 1)) : cap;
+L1096|   const st = rStats(R, now, o.tier !== "follow"), lim = rr2(top / 100), FW = o.tier === "follow" ? folWallet(R) : null, room = FW ? rr2(FW.left) : rr2(R.day + Math.min(0, st.pnl) - st.risk);   // 5.2.12.9: copies spend the arena wallet, not your daily limit
+L1097|   const stake = MIRROR(R) ? R.per * ((o.n || 0) * (o.ask || 0) / 100 > C_CFG.stake * 1.4 ? 2 : 1) : R.per * (o.tier === "plus" ? (R.plusX || 1) : 1);   // 5.2.29: 🪞 same size ratio as paper (paper doubles its biggest calls) // her strongest calls get the bigger size
+L1098|   const n = Math.max(0, Math.min(Math.round(stake / (lim + rFee(lim))), Math.floor(room / (lim + rFee(lim)))));   // 5.1.3: closest to your $ per trade (was always rounded down, so $5 became ~$3.40); never past your daily-loss room
+L1099|   const tag = o.coin + " " + o.side + " at " + o.ask + "¢" + (top > o.ask ? " (pays up to " + top + "¢)" : "");
+L1100|   const minL = o.snipe ? REAL_MIN_LEFT_HI : REAL_MIN_LEFT;
+L1101|   const rroll = R.L.reduce((a, x) => a + (now - (x.t || 0) <= 86400000 && x.tier !== "follow" ? (x.pnl || 0) : 0), 0);   // 5.2.13: copies don't count against her 24h cap
+L1102|   const why = o.left < minL ? "under " + Math.round(minL / 60) + " min left (real money needs time to cash out)" : R.pend ? "an earlier order is still being confirmed" : !FW && st.pnl <= -R.day ? "today's loss limit ($" + R.day + ") is used up" : !FW && rroll <= -R.day ? "the 24-hour loss cap ($" + R.day + ") is used up — overnight-safe stop" : st.n >= R.max ? "already " + st.n + " real trades today (limit " + R.max + ")" : n < 1 ? (FW ? "not enough left in the 🏟 arena wallet for one contract" : "not enough left of today's loss limit for one contract") : null;
+L1103|   const why2 = why || rBrake(R, o, now);
+L1104|   if (why2) { rNote(R, now, "Skipped real " + tag + ": " + why2); return { skipped: why2, brake: !why }; }
+L1105|   const cid = "oshi-" + now;
+L1106|   R.pend = { tk: o.ticker, coin: o.coin, side: o.side, n, lim, cid, t: now, close: o.closeAt * 1000, tier: o.tier, p: o.p, fol: o.fol || null };
+L1107|   await rSave(env, R); // saved first, so a crash can never buy twice
+L1108|   SR++;
+L1109|   const r = await rOrder(env, o.ticker, o.side, n, lim, cid, false, wide);
+L1110|   if (!r.ok) {
+L1111|     if (!r.net) R.pend = null;
+L1112|     let why = r.err + " (order: " + n + " at " + Math.round(lim * 100) + "¢ ≈ $" + (n * (lim + rFee(lim))).toFixed(2) + ")";
+L1113|     if (/insufficient/i.test(r.err)) { SR += 2; const mo = await rMoney(env); why += " · Kalshi right now: " + mo.text; }
+L1114|     R.err = { t: now, m: why }; rNote(R, now, "Real buy failed " + tag + ": " + why); return { failed: why };
+L1115|   }
+L1116|   R.pend = null; R.err = null;
+L1117|   if (!(r.filled > 0)) { rNote(R, now, "Real buy missed " + tag + ": nobody was selling at " + top + "¢ or less. No money spent." + (attempt < REAL_RETRY_MAX ? " Retry " + (attempt + 1) + "/" + REAL_RETRY_MAX + " remains while the signal and price limit remain valid." : " Retry limit reached.")); if (attempt >= REAL_RETRY_MAX) R.tried = R.tried.concat([key]).slice(-120); return { missed: true, top, attempt }; }
+L1118|   const px = r.px != null ? r.px : lim, fee = r.fee > 0 ? rr2(r.fee * r.filled) : rFeeN(r.filled, px), cost = rr2(r.filled * px + fee);
+L1119|   const pos = { tk: o.ticker, coin: o.coin, side: o.side, n: r.filled, px, cost, t: now, close: o.closeAt * 1000, day: rDay(now), tier: o.tier, p: o.p, fol: o.fol || null };
+L1120|   R.pos.push(pos); R.tried = R.tried.concat([key]).slice(-120); delete R.buyAttempts[key]; await rKeep(env, pos);
+L1121|   rNote(R, now, "Real buy " + o.coin + " " + o.side + ": " + r.filled + " at " + Math.round(px * 100) + "¢ = $" + cost.toFixed(2));
+L1122|   return { bought: pos };
+L1123| }
+L1124| // confirm a late order, then grade real positions by Kalshi's official result
+L1125| async function rKeep(env, p) { try { await env.OSHI.put("rpos:" + p.tk + "|" + p.side, JSON.stringify(p), { expirationTtl: 21600 }); } catch (e) {} }
+L1126| let RRECON = 0;
+L1127| async function rRecon(env, R, now) {   // 5.2.20: two overlapping engine runs could overwrite each other's save and LOSE a real trade (a SOL UP buy vanished). Every real buy is also kept in its own key; put back any that went missing
+L1128|   if (now - RRECON < 45000 || !env.OSHI || !env.OSHI.list) return false; RRECON = now;
+L1129|   let ks = []; try { ks = ((await env.OSHI.list({ prefix: "rpos:" })) || {}).keys || []; } catch (e) { return false; }
+L1130|   let ch = false;
+L1131|   for (const k of ks) { let p = null; try { p = await env.OSHI.get(k.name, "json"); } catch (e) {} if (!p || !p.tk) continue;
+L1132|     if (R.pos.some((x) => x.tk === p.tk && x.side === p.side) || R.L.some((x) => x.tk === p.tk && x.side === p.side)) continue;
+L1133|     R.pos.push(p); ch = true; rNote(R, now, "🔧 Found a real " + p.coin + " " + p.side + " trade (" + p.n + " at " + Math.round(p.px * 100) + "¢) that Oshi's log had lost. Added back, so it's tracked, cashed out and counted."); }
+L1134|   return ch;
+L1135| }
+L1136| async function rSettle(env, R, now) {
+L1137|   let ch = false; const msgs = [];
+L1138|   if (R.pend && now - R.pend.t > 20000 && liveKeys(env)) {
+L1139|     const p = R.pend; SR++;
+L1140|     const x = await liveReq(env, "GET", "/portfolio/orders?ticker=" + encodeURIComponent(p.tk) + "&min_ts=" + (Math.floor(p.t / 1000) - 60) + "&limit=100");
+L1141|     if (x.ok) {
+L1142|       const o = (x.j.orders || []).find((y) => y && y.client_order_id === p.cid); R.pend = null; ch = true;
+L1143|       if (o) {
+L1144|         const f = Math.floor((parseFloat(o.fill_count_fp || o.fill_count || "0") || 0) + 1e-9), c0 = (parseFloat(o.taker_fill_cost_dollars || "0") || 0) + (parseFloat(o.maker_fill_cost_dollars || "0") || 0), fees = (parseFloat(o.taker_fees_dollars || "0") || 0) + (parseFloat(o.maker_fees_dollars || "0") || 0);
+L1145|         if (f > 0) { const px = c0 > 0 ? c0 / f : p.lim; R.pos.push({ tk: p.tk, coin: p.coin, side: p.side, n: f, px, cost: rr2(f * px + fees), t: p.t, close: p.close, day: rDay(p.t), tier: p.tier, p: p.p, fol: p.fol || null }); msgs.push({ kind: "buy", p: R.pos[R.pos.length - 1] }); await rKeep(env, R.pos[R.pos.length - 1]); }
+L1146|       }
+L1147|     } else if (now - p.t > 900000) { R.pend = null; ch = true; rNote(R, now, "Couldn't confirm a real order from " + new Date(p.t).toISOString().slice(11, 16) + " UTC. Check the Kalshi app."); }
+L1148|   }
+L1149|   const keep = [];
+L1150|   for (const p of R.pos) {
+L1151|     if (now < p.close + 45000) { keep.push(p); continue; }
+L1152|     SR++; const kr = await result(p.tk);
+L1153|     if (!kr || !kr.result) { if (now - p.close > 6 * 3600000) { ch = true; rNote(R, now, "No Kalshi result for real " + p.coin + " " + p.side + " after 6 h. Check the Kalshi app."); continue; } keep.push(p); continue; }
+L1154|     const win = (p.side === "UP") === (kr.result === "yes"), pnl = rr2((win ? p.n : 0) - p.cost);
+L1155|     R.L = R.L.concat([{ t: now, day: p.day, coin: p.coin, side: p.side, n: p.n, px: p.px, cost: p.cost, pnl, tier: p.tier, tk: p.tk }]).slice(-400);
+L1156|     ch = true; msgs.push({ kind: "done", p, win, pnl });
+L1157|   }
+L1158|   R.pos = keep;
+L1159|   return { ch, msgs };
+L1160| }
+L1161| // Discord notes for real money (same webhook, plain text)
+L1162| // real-money messages go to your private channel when DISCORD_PRIVATE_WEBHOOK_URL is set; community notes (pub) use the public one
+L1163| async function rTell(env, text, pub = false) { try { if (/REAL BUY/.test(text) && !/REAL BUY CLOSED/.test(text)) await pushAll(env, { title: "💵 Oshi — NEW TRADE", body: String(text).split("\n")[0].replace(/^[^·]*·\s*/, "").slice(0, 120), tag: "oshi-trade" }); else if (/REAL AUTO-SELL|REAL SELL|REAL CASH OUT|PROFIT LOCKED|REAL STOP-LOSS/.test(text)) await pushAll(env, { title: "💰 Oshi — CASHED OUT", body: String(text).split("\n")[0].replace(/^[^·]*·\s*/, "").slice(0, 120), tag: "oshi-result" }); else if (/REAL WON/.test(text)) await pushAll(env, { title: "✅ Oshi — WON", body: String(text).split("\n")[0].slice(0, 120), tag: "oshi-result" }); else if (/REAL LOST/.test(text)) await pushAll(env, { title: "❌ Oshi — LOST", body: String(text).split("\n")[0].slice(0, 120), tag: "oshi-result" }); } catch (e) { }
+L1164|   const hook = !pub && okHook(env.DISCORD_PRIVATE_WEBHOOK_URL) ? env.DISCORD_PRIVATE_WEBHOOK_URL : env.DISCORD_WEBHOOK_URL;
+L1165|   if (!okHook(hook)) return;
+L1166|   SR++;
+L1167|   try { await fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Oshi", allowed_mentions: { parse: [] }, content: text.slice(0, 1900) }) }); } catch {}
+L1168| }
+L1169| async function rSha(t) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+L1170| function rView(env, R) {
+L1171|   const now = Date.now(), st = rStats(R, now), all = R.L;
+L1172|   return { priv: okHook(env.DISCORD_PRIVATE_WEBHOOK_URL), keys: liveKeys(env), pin: rPinOk(env), demo: liveBase(env).indexOf("demo") >= 0, armed: !!R.armed, guard: R.guardNote || null, guards: Object.assign({}, RG_DEF, R.guards || {}), auto: !!R.auto, below: R.below, plusX: R.plusX || 1, per: R.per, day: R.day, max: R.max, tiers: R.tiers,
+L1173|     pos: R.pos, pend: !!R.pend, today: st, skimAt: R.skimAt || 0, tot: rr2(all.reduce((a, x) => a + x.pnl, 0)), n: all.length, w: all.filter((x) => x.pnl > 0).length,
+L1174|     err: R.err, note: R.note, notes: (R.notes || []).slice(-40).reverse(), locked: R.lockUntil > now, L: all.slice(-15).reverse() };
+L1175| }
+L1176| async function realHandler(req, url, env) {
+L1177|   if (!env || !env.OSHI) return json({ error: "The cloud engine (KV bound as OSHI) is needed for real money." }, 503);
+L1178|   const R = await rLoad(env), now = Date.now();
+L1179|   if (req.method === "GET") return json(rView(env, R));
+L1180|   if (req.method !== "POST" || req.headers.get("origin") !== url.origin) return json({ error: "forbidden" }, 403);
+L1181|   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+L1182|   if (b.cmd === "autooff") { R.auto = false; rNote(R, now, "You turned auto-sell off"); await rSave(env, R); return json({ ok: true, msg: "Auto-sell is OFF. Real trades are held to the end.", view: rView(env, R) }); }
+L1183|   if (b.cmd === "off") { R.armed = false; rNote(R, now, "You turned real money off"); await rSave(env, R); return json({ ok: true, msg: "Real money is OFF. Open real trades still settle on Kalshi by themselves.", view: rView(env, R) }); }
+L1184|   if (!rPinOk(env)) return json({ error: "Add a PIN secret first (6+ digits, not 123456): Worker > Settings > Variables and Secrets > PIN." });
+L1185|   if (R.lockUntil > now) return json({ error: "Too many wrong PINs. Try again in " + Math.ceil((R.lockUntil - now) / 60000) + " min." });
+L1186|   let TK = null; try { TK = await env.OSHI.get("realtok", "json"); } catch {}
+L1187|   const tkList = ((TK && TK.list) || []).filter((x) => x && x.exp > now);
+L1188|   let tokOk = false;
+L1189|   if ((b.cmd === "tail" || b.cmd === "cashout") && typeof b.token === "string" && b.token.length >= 32) { const h = await rSha(b.token); tokOk = tkList.some((x) => x.h === h) || !!(R.tailTok && R.tailTok.exp > now && R.tailTok.h === h); }
+L1190|   if (!tokOk && String(b.pin || "").trim() !== rPin(env)) { R.fails = (R.fails || 0) + 1; if (R.fails >= 5) { R.lockUntil = now + 15 * 60000; R.fails = 0; } await rSave(env, R); return json({ error: "Wrong PIN." }); }
+L1191|   R.fails = 0;
+L1192|   for (const k of Object.keys(RLIM)) if (b[k] !== undefined && b[k] !== "") { const x = Number(b[k]); if (!Number.isFinite(x) || x < RLIM[k][0] || x > RLIM[k][1]) return json({ error: k + " must be from " + RLIM[k][0] + " to " + RLIM[k][1] }); R[k] = k === "max" || k === "below" || k === "plusX" ? Math.round(x) : rr2(x); }
+L1193|   if (b.auto === true || b.auto === false) R.auto = b.auto;
+L1194|   if (b.stop === true || b.stop === false) R.stop = b.stop;
+L1195|   if (b.tiers === "plus" || b.tiers === "both" || b.tiers === "manual" || b.tiers === "classic" || b.tiers === "all" || b.tiers === "edge" || b.tiers === "mirror") R.tiers = b.tiers;
+L1196|   if (R.per > R.day) return json({ error: "Per trade can't be more than the daily loss limit." });
+L1197|   if (b.skimAt !== undefined && b.skimAt !== "") { const x = Number(b.skimAt); if (!Number.isFinite(x) || x < 0 || x > 100000) return json({ error: "Withdraw target must be 0–100000." }); if (x !== R.skimAt) { R.skimAt = rr2(x); R.skimTold = 0; } }
+L1198|   if (b.cmd === "unlock") { // 3.2: PIN once → this phone gets a 30-day tail key (only the key's fingerprint is stored)
+L1199|     const tok = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
+L1200|     const list = tkList.concat([{ h: await rSha(tok), exp: now + 30 * 86400000 }]).slice(-6); await env.OSHI.put("realtok", JSON.stringify({ list })); await rSave(env, R);
+L1201|     return json({ ok: true, msg: "Tail buttons unlocked on this phone for 30 days.", token: tok });
+L1202|   }
+L1203|   if (b.cmd === "cashout") { // 3.6: 💰 you tap CASH OUT — sells your whole real position at the best bid (fill now or cancel)
+L1204|     if (!liveKeys(env)) return json({ error: "Add the Kalshi API keys first (Settings)." });
+L1205|     const coin = String(b.coin || "").toUpperCase(), p = R.pos.find((x) => x.coin === coin && x.close > now);
+L1206|     if (!p) return json({ error: "No open real " + coin + " trade to cash out.", view: rView(env, R) });
+L1207|     if ((p.close - now) / 1000 < 5) return json({ error: "Round is closing — Kalshi will pay it out automatically." });
+L1208|     let m = null; try { const bj = await kBookJ(p.tk); m = bj ? bookOverlay({ ticker: p.tk }, bj) : await kLive(p.tk); } catch {}
+L1209|     const bd = m ? bidOf(m, p.side === "UP" ? "yes" : "no") : null;
+L1210|     if (bd == null) return json({ error: "Nobody is buying " + coin + " " + p.side + " on Kalshi right now. Try again in a second." });
+L1211|     let ar; try { ar = await rAutoSell(env, R, p, bd, now, true); } catch (e) { ar = { failed: String(e.message || e) }; }
+L1212|     if (ar.gone) { await rSave(env, R); return json({ ok: true, msg: "Kalshi shows no " + coin + " " + p.side + " position — it was already sold or the round settled. Check Kalshi → Portfolio → Settled.", view: rView(env, R) }); }
+L1213|     await rSave(env, R);
+L1214|     if (ar.sold) { const m2 = "Cashed out " + ar.sold.n + " " + coin + " " + p.side + " at " + Math.round(ar.sold.px * 100) + "¢ = " + (ar.sold.pnl >= 0 ? "+" : "-") + "$" + Math.abs(ar.sold.pnl).toFixed(2) + ".";
+L1215|       await later(rTell(env, "💰 REAL CASH OUT (you tapped) · " + m2)); return json({ ok: true, msg: m2, view: rView(env, R) }); }
+L1216|     if (ar.missed) return json({ ok: true, msg: "Kalshi didn't fill at " + ar.at + "–" + ar.low + "¢ (you hold " + (ar.held == null ? "?" : Math.abs(ar.held)) + "). Nothing sold — tap again or sell in the Kalshi app. Kalshi said: " + String(ar.raw || "").slice(0, 120), view: rView(env, R) });
+L1217|     return json({ error: "Couldn't sell: " + String(ar.failed || "unknown").split(" · Kalshi said:")[0], view: rView(env, R) });
+L1218|   }
+L1219|   if (b.cmd === "tail") { // 3.1: 💵 you tap BUY UP / BUY DOWN — same guards as the bot's own real buys
+L1220|     if (!liveKeys(env)) return json({ error: "Add the Kalshi API keys first (Settings)." });
+L1221|     if (!R.armed) return json({ error: "Real money is OFF. Turn it ON in Settings first." });
+L1222|     const coin = String(b.coin || "").toUpperCase(), side = b.side;
+L1223|     if (!PAIR[coin] || (side !== "UP" && side !== "DOWN")) return json({ error: "bad trade" }, 400);
+L1224|     let m = null; try { const kr = await kMarketsRes(coin); const kj = kr.ok ? await kr.json() : null; m = kj && (kj.markets || []).sort((x, y) => Date.parse(x.close_time) - Date.parse(y.close_time))[0]; } catch {}
+L1225|     if (!m || !m.ticker) return json({ error: "Couldn't read the Kalshi " + coin + " market. Try again." });
+L1226|     const closeMs = Date.parse(m.close_time), left = (closeMs - now) / 1000;
+L1227|     if (left < 60) return json({ error: "Under 1 min left in this round — too late to tail." });
+L1228|     if (b.tk && b.tk !== m.ticker) return json({ error: "That call’s round is over. No money spent." }); // 5.2.6: an alert tap only buys its own round
+L1229|     const a0 = ask(m, side === "UP" ? "yes" : "no");
+L1230|     if (a0 != null && Number(b.lim) > 0 && a0 > Number(b.lim) + 4) return json({ error: coin + " " + side + " already ran to " + a0 + "¢ (her limit " + Math.round(Number(b.lim)) + "¢). Skipped, no money spent." }); // 5.2.6: alert taps never chase
+L1231|     if (a0 == null) return json({ error: "Kalshi has no " + side + " price right now." });
+L1232|     if (a0 < 2 || a0 > 98) return json({ error: coin + " " + side + " is " + a0 + "¢ — the round is basically decided. No money spent." });
+L1233|     if (R.pend || R.pos.some((p) => p.tk === m.ticker && p.coin === coin)) return json({ error: "You already have a real " + coin + " trade this round." });
+L1234|     const st = rStats(R, now), roll = R.L.reduce((x, y) => x + (now - (y.t || 0) <= 86400000 ? (y.pnl || 0) : 0), 0);
+L1235|     if (st.pnl <= -R.day || roll <= -R.day) return json({ error: "Your daily loss limit ($" + R.day + ") is used up. Real money rests until tomorrow." });
+L1236|     if (st.n >= R.max) return json({ error: "Already " + st.n + " real trades today (your limit is " + R.max + ")." });
+L1237|     // 5.2.3: her losing-streak brakes rest HER auto-trades only; your own taps follow your daily loss limit + max trades above
+L1238|     const top = Math.min(a0 + 2, 99), lim = rr2(top / 100), room = rr2(R.day + Math.min(0, st.pnl) - st.risk);
+L1239|     const n = Math.floor(Math.min(R.per, room) / (lim + rFee(lim) + 0.005));
+L1240|     if (n < 1) return json({ error: "Not enough left of today's loss limit for one contract." });
+L1241|     const pp = Number(b.ps), cid = "oshi-m-" + now;
+L1242|     R.pend = { tk: m.ticker, coin, side, n, lim, cid, t: now, close: closeMs, tier: "manual", p: pp >= 0 && pp <= 1 ? pp : null }; await rSave(env, R);
+L1243|     let r; try { r = await rOrder(env, m.ticker, side, n, lim, cid, true); } catch (e) { r = { ok: false, net: false, err: String(e.message || e) }; }
+L1244|     if (!r.ok) { if (!r.net) R.pend = null; R.err = { t: now, m: "Tail: " + r.err }; await rSave(env, R);
+L1245|       if (/insufficient/i.test(r.err)) { const need = rr2(n * (lim + rFee(lim))); let mo = null; try { mo = await rMoney(env); } catch {}
+L1246|         return json({ error: "Kalshi says there isn't enough money available for this order (it needed about $" + need.toFixed(2) + "). What Kalshi shows the bot right now: " + (mo ? mo.text : "couldn't read the balance") + ". Kalshi's exact replies: " + String(r.err).split(" · Kalshi said:")[0].slice(0, 300) + "" }); }
+L1247|       return json({ error: "Kalshi said no: " + String(r.err).split(" · Kalshi said:")[0] }); }
+L1248|     R.pend = null; R.err = null;
+L1249|     if (!(r.filled > 0)) { rNote(R, now, "Tail missed " + coin + " " + side + ": nobody was selling at " + top + "¢ or less."); await rSave(env, R); return json({ ok: true, msg: "Nobody was selling " + coin + " " + side + " at " + top + "¢ or less this second. No money spent — tap again if it's still a good price.", view: rView(env, R) }); }
+L1250|     const px = r.px != null ? r.px : lim, fee = r.fee > 0 ? rr2(r.fee * r.filled) : rFeeN(r.filled, px), cost = rr2(r.filled * px + fee);
+L1251|     R.pos.push({ tk: m.ticker, coin, side, n: r.filled, px, cost, t: now, close: closeMs, day: rDay(now), tier: "manual", p: pp >= 0 && pp <= 1 ? pp : null });
+L1252|     R.tried = R.tried.concat([coin + "|" + m.ticker]).slice(-120);
+L1253|     rNote(R, now, "You tailed " + coin + " " + side + ": " + r.filled + " at " + Math.round(px * 100) + "¢ = $" + cost.toFixed(2));
+L1254|     await rSave(env, R);
+L1255|     await later(rTell(env, "💵 REAL BUY (you tailed) · " + coin + " " + side + " · " + r.filled + " at " + Math.round(px * 100) + "¢ = $" + cost.toFixed(2) + ". Held to Kalshi's result."));
+L1256|     return json({ ok: true, msg: "Bought " + r.filled + " " + coin + " " + side + " at " + Math.round(px * 100) + "¢ ($" + cost.toFixed(2) + ").", view: rView(env, R) });
+L1257|   }
+L1258|   if (b.cmd === "set") { await rSave(env, R); return json({ ok: true, msg: "Saved.", view: rView(env, R) }); }
+L1259|   if (b.cmd === "clearhist") { const n = R.L.length; R.L = []; R.err = null; rNote(R, now, "You cleared the real-money history (" + n + " trade" + (n === 1 ? "" : "s") + "). Nothing changed on Kalshi."); await rSave(env, R); return json({ ok: true, msg: "History cleared (" + n + "). Nothing changed on Kalshi; open real trades are kept.", view: rView(env, R) }); }
+L1260|   if (b.cmd === "autoon") { R.auto = true; rNote(R, now, "You turned auto-sell on (under " + R.below + "%)"); await rSave(env, R); return json({ ok: true, msg: "Auto-sell is ON: real trades under " + R.below + "% sure are sold at her cash-out signal; " + R.below + "%+ calls ride to the end.", view: rView(env, R) }); }
+L1261|   if (b.cmd === "check" || b.cmd === "arm") {
+L1262|     if (!liveKeys(env)) return json({ error: "Add the KALSHI_KEY_ID and KALSHI_PRIVATE_KEY secrets to this Worker first." });
+L1263|     let x; try { x = await balReq(env); } catch (e) { return json({ error: String(e.message || e) }); }
+L1264|     if (!x.ok) return json({ error: liveErr(x) });
+L1265|     const bal = "$" + ((x.j.balance || 0) / 100).toFixed(2); if (b.cmd === "check") R.err = null; const mo = b.cmd === "check" ? { ok: true, text: rMoneyText(x.j) + " · " + (await rOrdersText(env)) } : null;
+L1266|     if (b.cmd === "check") { await rSave(env, R); return json({ ok: true, msg: "✅ Kalshi keys work (v2.2.6). " + mo.text + (liveBase(env).indexOf("demo") >= 0 ? " (DEMO account)" : ""), view: rView(env, R) }); }
+L1267|     if (String(b.confirm || "").trim().toUpperCase() !== "REAL MONEY") return json({ error: "Type REAL MONEY to confirm." });
+L1268|     R.armed = true; R.armedAt = now; R.err = null; rNote(R, now, "You turned real money on"); await rSave(env, R);
+L1269|     return json({ ok: true, msg: "Real money is ON: $" + R.per + " a trade, " + (R.tiers === "mirror" ? "🪞 every paper call, bought and sold exactly when paper does" : R.tiers === "edge" ? "Best-edge calls (12¢+ edge, Ultimate or Classic)" : R.tiers === "all" ? "EVERY Ultimate + Classic call, any hour, weekends too, plus the arena copies" : R.tiers === "both" ? "Ultimate and Classic" : R.tiers === "classic" ? "Classic calls only" : R.tiers === "manual" ? "only your Tail taps" : "Ultimate calls only") + ", up to " + R.max + " trades a day, stops for the day at -$" + R.day + ". Balance " + bal + ".", view: rView(env, R) });
+L1270|   }
+L1271|   return json({ error: "unknown command" }, 400);
+L1272| }
+L1273| 
+L1274| let RCUR = null;
+L1275| // 5.2.12.5 FOLLOW THE ARENA. Once Oshi Arena proves a 🔥 Best-edge version on a coin (passed its 30-trade 🏁 trial there, still up, not benched),
+L1276| // real money on THAT coin copies that version's bets and its early sells instead of Oshi's own calls. Other coins: unchanged.
+L1277| // Only in the "Best edge" real-money setting. Every real-money guard still applies (your $ per trade, daily loss, trades a day, 40-74c, hour/weekend brakes, stop-loss).
+L1278| // Needs a Service binding named ARENA (Worker > Settings > Bindings > Service binding > your Oshi Arena worker). No binding, arena down or nothing proven = no change.
+L1279| // 5.2.12.5: also follows a 💪 STRONG version (Arena 1.6+): 20+ trades on that coin, 60%+ won, up, not benched, within 20% of its best. It drops out the moment that stops being true.
+L1280| let FOL = null, FOLT = 0;
+L1281| async function folLoad(env, force) {
+L1282|   if (!env || !env.ARENA || typeof env.ARENA.fetch !== "function") { FOL = null; return; }
+L1283|   if (!force && Date.now() - FOLT < 5000) return;   // 5.2.12.6: check the arena every ~6 s (was 15 s) so copies catch the arena's price
+L1284|   FOLT = Date.now();
+L1285|   try {
+L1286|     SR++; const r = await env.ARENA.fetch("https://arena/api/follow", { headers: { accept: "application/json" } }), j = r.ok ? await r.json() : null, nowS = Date.now() / 1000;
+L1287|     if (j && Array.isArray(j.proven) && Array.isArray(j.open) && nowS - (+j.beat || 0) < 300) {
+L1288|       const vs = {}; for (const p of j.proven) if (p && C_COINS.includes(p.coin) && typeof p.id === "string") (vs[p.coin] = vs[p.coin] || []).push(p);
+L1289|       const by = {}; for (const c of Object.keys(vs)) { vs[c].sort((x, y) => (+y.tot || 0) - (+x.tot || 0)); by[c] = vs[c][0]; }   // 5.2.12.5: every 🔥 version that qualifies on a coin, best first
+L1290|       FOL = { by, vs, open: j.open, sold: Array.isArray(j.sold) ? j.sold : [], t: Date.now() };
+L1291|     } else FOL = null;
+L1292|   } catch (e) { FOL = null; }
+L1293| }
+L1294| const folOn = (c) => !!(FOL && FOL.by[c] && RCUR && RCUR.armed && (RCUR.tiers === "edge" || RCUR.tiers === "all") && RCUR.follow !== false);   // 5.2.24: Every call keeps the arena copies too
+L1295| // ===== Web Push (aes128gcm, RFC 8291 + VAPID RFC 8292) — verified against the spec's test vector =====
+L1296| const VAPID_PUBLIC = "BF2CXFfWs9f_A9YPM-p7pYZ9vDNXecvIj0l6rMsmyckHr4QFvH8tfFX-E8K2qLY3JISjObv94eTObldYjwEL18I";
+L1297| const _pTE = (x) => new TextEncoder().encode(x);
+L1298| const _pB64u = (b) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+L1299| const _pUnb64u = (x) => { const y = String(x).replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(y + "===".slice((y.length + 3) % 4)), (c) => c.charCodeAt(0)); };
+L1300| const _pCat = (...a) => { const t = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of a) { t.set(x, o); o += x.length; } return t; };
+L1301| async function _pHkdf(salt, ikm, info, len) { const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]); return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8)); }
+L1302| async function _pEncrypt(ua, auth, plaintext) {
+L1303|   const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+L1304|   const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+L1305|   const uaKey = await crypto.subtle.importKey("raw", ua, { name: "ECDH", namedCurve: "P-256" }, false, []);
+L1306|   const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, kp.privateKey, 256));
+L1307|   const ikm = await _pHkdf(auth, ecdh, _pCat(_pTE("WebPush: info"), new Uint8Array([0]), ua, asPub), 32);
+L1308|   const salt = crypto.getRandomValues(new Uint8Array(16));
+L1309|   const cek = await _pHkdf(salt, ikm, _pCat(_pTE("Content-Encoding: aes128gcm"), new Uint8Array([0])), 16);
+L1310|   const nonce = await _pHkdf(salt, ikm, _pCat(_pTE("Content-Encoding: nonce"), new Uint8Array([0])), 12);
+L1311|   const aes = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+L1312|   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, _pCat(_pTE(plaintext), new Uint8Array([2]))));
+L1313|   return _pCat(salt, new Uint8Array([0, 0, 0x10, 0]), new Uint8Array([asPub.length]), asPub, ct);
+L1314| }
+L1315| async function _pJwt(env, aud) {
+L1316|   const pk = await crypto.subtle.importKey("pkcs8", _pUnb64u(String(env.VAPID_PRIVATE || "")), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+L1317|   const h = _pB64u(_pTE(JSON.stringify({ typ: "JWT", alg: "ES256" }))), p = _pB64u(_pTE(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 43200, sub: "mailto:oshi@bot.app" })));
+L1318|   const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pk, _pTE(h + "." + p));
+L1319|   return h + "." + p + "." + _pB64u(sig);
+L1320| }
+L1321| async function pushSend(env, sub, obj) {
+L1322|   if (!sub || !sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return 400;
+L1323|   const body = await _pEncrypt(_pUnb64u(sub.keys.p256dh), _pUnb64u(sub.keys.auth), JSON.stringify(obj));
+L1324|   const jwt = await _pJwt(env, new URL(sub.endpoint).origin);
+L1325|   const r = await fetch(sub.endpoint, { method: "POST", headers: { "Authorization": "vapid t=" + jwt + ", k=" + VAPID_PUBLIC, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": "2419200" }, body });
+L1326|   return r.status;
+L1327| }
+L1328| async function pushDiag(env, obj) {
+L1329|   if (!env || !env.OSHI) return { sent: 0, why: "No KV store bound (OSHI)." };
+L1330|   if (!env.VAPID_PRIVATE) return { sent: 0, why: "VAPID_PRIVATE is not set on the RUNNING Worker. Add it as a Secret and then DEPLOY the Worker (a saved-but-not-deployed secret will not count)." };
+L1331|   let subs = []; try { subs = JSON.parse(await env.OSHI.get("pushsubs") || "[]"); } catch (e) {}
+L1332|   if (!subs.length) return { sent: 0, why: "No phone is subscribed. In the app (added to your iPhone Home Screen), tap Turn on phone alerts, allow notifications, then test." };
+L1333|   let sent = 0; const st = []; const keep = [];
+L1334|   for (const sub of subs) { let s0 = 0; try { s0 = await pushSend(env, sub, obj); } catch (e) { s0 = "err:" + String(e && e.message || e).slice(0, 40); } st.push(s0); if (s0 >= 200 && s0 < 300) sent++; if (s0 !== 404 && s0 !== 410) keep.push(sub); }
+L1335|   if (keep.length !== subs.length) { try { await env.OSHI.put("pushsubs", JSON.stringify(keep)); } catch (e) {} }
+L1336|   const badKey = st.some((x) => typeof x === "string" && /pkcs8|invalid|key|decode/i.test(x)); const why = sent > 0 ? null : (badKey ? "VAPID_PRIVATE is set but the Worker can't read it as a key. In Cloudflare, Rotate the secret and paste the key again with NO spaces or line breaks, then Deploy." : ("The push service rejected it (status " + st.join(", ") + "). Re-tap Turn on phone alerts to refresh the subscription, and keep the app on your Home Screen."));
+L1337|   return { sent, why, statuses: st };
+L1338| }
+L1339| async function pushAll(env, obj) {
+L1340|   if (!env || !env.OSHI || !env.VAPID_PRIVATE) return 0;
+L1341|   let subs = []; try { subs = JSON.parse(await env.OSHI.get("pushsubs") || "[]"); } catch (e) { }
+L1342|   if (!subs.length) return 0;
+L1343|   let sent = 0; const keep = [];
+L1344|   for (const sub of subs) { let st = 0; try { st = await pushSend(env, sub, obj); } catch (e) { st = 0; } if (st >= 200 && st < 300) sent++; if (st !== 404 && st !== 410) keep.push(sub); }
+L1345|   if (keep.length !== subs.length) { try { await env.OSHI.put("pushsubs", JSON.stringify(keep)); } catch (e) { } }
+L1346|   return sent;
+L1347| }
+L1348| 
+L1349| async function cronRun(env) {
+L1350|   if (!env || !env.OSHI) return { error: "no KV namespace bound as OSHI" };
+L1351|   SR = 0;
+L1352|   const d = await cLoad(env), B = {}; try { BADHRS = computeBadHrs(d); } catch (e) {}
+L1353|   let changed = await cSettle(d, Date.now() / 1000);
+L1354|   { const notes = cCoinCheck(d, Date.now() / 1000); if (notes.length) { changed = true; for (const m of notes) await rTell(env, m); } }
+L1355|   RCUR = null;
+L1356|   if (liveKeys(env)) {
+L1357|     RCUR = await rLoad(env);
+L1358|     const rc = await rRecon(env, RCUR, Date.now());
+L1359|     const rs = await rSettle(env, RCUR, Date.now());
+L1360|     if (rs.ch || rc) {
+L1361|       await rSave(env, RCUR);
+L1362|       const st = rStats(RCUR, Date.now());
+L1363|       { const tot = rr2(RCUR.L.reduce((a, x) => a + x.pnl, 0)); if ((RCUR.skimAt || 0) > 0 && tot >= RCUR.skimAt && (RCUR.skimTold || 0) < RCUR.skimAt) { RCUR.skimTold = RCUR.skimAt; await rSave(env, RCUR); await rTell(env, "🔒 Profit Lock · real money is up $" + tot.toFixed(2) + " — time to pull your profit out on Kalshi and keep it safe. The bot never bets it."); } }
+L1364|       let run = st.pnl - rs.msgs.filter((m) => m.kind === "done" && m.p.day === st.day).reduce((a, m) => a + m.pnl, 0);
+L1365|       for (const m of rs.msgs) {
+L1366|         if (m.kind === "done" && m.p.day === st.day) run += m.pnl;
+L1367|         if (m.kind === "buy") await rTell(env, "💵 REAL BUY confirmed · " + m.p.coin + " " + m.p.side + " · " + m.p.n + " at " + Math.round(m.p.px * 100) + "¢ = $" + m.p.cost.toFixed(2));
+L1368|         else await rTell(env, (m.win ? "✅ REAL WON · " : "❌ REAL LOST · ") + m.p.coin + " " + m.p.side + " " + (m.pnl >= 0 ? "+" : "-") + "$" + Math.abs(m.pnl).toFixed(2) + " (" + m.p.n + " at " + Math.round(m.p.px * 100) + "¢) · real today " + (run >= 0 ? "+" : "-") + "$" + Math.abs(run).toFixed(2));
+L1369|       }
+L1370|     }
+L1371|   }
+L1372|   if (RCUR) { await folLoad(env, true);
+L1373|     const fOn = FOL && (RCUR.tiers === "edge" || RCUR.tiers === "all") && RCUR.follow !== false ? Object.values(FOL.by).filter((p) => cArm(d).coins[p.coin] !== false && cArm(d).coins[p.coin] !== "test") : [], sig = fOn.map((p) => p.coin).sort().join(",");   // 5.2.12.5: one message when a coin starts or stops (versions come and go inside a coin quietly)
+L1374|     if (FOL && sig !== (RCUR.folSig || "")) { const was = RCUR.folSig || ""; RCUR.folSig = sig; if (sig && !RCUR.folFrom) RCUR.folFrom = Date.now();
+L1375|       const msg = sig ? (FOL_PAUSE ? "⏸ (copies PAUSED, paper only) " : "") + "🏟 Real money now FOLLOWS the arena on " + fOn.map((p) => { const k = (FOL.vs[p.coin] || [p]).length; return p.coin + " (" + k + " 🔥 version" + (k === 1 ? "" : "s") + "; best " + (p.how === "strong" ? "💪 " : "🏁 ") + p.name + ", " + p.w + "/" + p.n + " won, +$" + p.tot.toFixed(2) + " paper)"; }).join(", ") + ". Oshi's own calls keep trading too (one real bet per coin per round). 🏟 Arena wallet: $" + folWallet(RCUR).left.toFixed(2) + " of $" + folWallet(RCUR).bank + ", $" + (RCUR.per || 2) + " a bet. Your daily limits still apply." + (was && was.split(",").some((x) => !sig.split(",").includes(x)) ? " Stopped following on " + was.split(",").filter((x) => !sig.split(",").includes(x)).join(", ") + " (nothing 🏁 proven or 💪 strong there right now)." : "")
+L1376|         : "🏟 Real money stopped following the arena on " + (was.split(",").filter((x) => !sig.split(",").includes(x)).join(", ") || was) + " (no 🏁 proven or 💪 strong Best-edge version right now). Oshi's own Best-edge calls trade there again." + (sig ? " Still following: " + sig + "." : "");
+L1377|       rNote(RCUR, Date.now(), msg); await rSave(env, RCUR); if (RCUR.armed) await rTell(env, msg); } }
+L1378|   // three looks a minute (0 s, 20 s, 40 s). Prices that hardly change are only downloaded when a trade is possible,
+L1379|   // and the exchange basis is fetched once per coin per minute, so this stays under the free plan's 50 requests.
+L1380|   // v2.8.9-fast: look about every 6 s (was every 20 s) through the round so real money catches fills before Kalshi moves; stops early near the free-plan subrequest budget
+L1381|   const t0 = Date.now(), FAST_SPAN = 48000, FAST_STEP = 2000;   // 5.4.0: was 44 s / 6 s
+L1382|   for (let k = 0; ; k++) {
+L1383|     if (k) await sleep(Math.max(0, t0 + k * FAST_STEP - Date.now()));
+L1384|     if (RCUR && k) await folLoad(env);
+L1385|     if (await cPass(env, d, B)) changed = true;
+L1386|     if (SR > SR_MAX - 60 || Date.now() - t0 >= FAST_SPAN) break; // 5.2.8: only start a pass that has room to finish (and leave room for real orders)
+L1387|   }
+L1388|   d.beat = Date.now() / 1000; d.runs = (d.runs || 0) + 1;
+L1389|   try { d.stk = stkCalc(d); } catch (e) {}   // 5.1.7 streak records (saved with the next write)
+L1390|   if (changed || d.beat - (d.wrote || 0) >= 300) await cSave(env, d); else { CMEM = JSON.parse(JSON.stringify(d)); CMEMKV = env.OSHI; }
+L1391|   return { ok: true, changed, open: d.open.length, trades: d.trades.length, sub: SR };
+L1392| }
+L1393| 
+L1394| // ---- routes for the page ----
+L1395| const cOrigin = (req, url) => req.method === "POST" && req.headers.get("origin") === url.origin;
+L1396| async function dbHandler(env) {
+L1397|   if (!env || !env.OSHI) return json({ engine: "phone", why: "Cloud engine off: no KV namespace bound as OSHI." });
+L1398|   const d = await cLoad(env), now = Date.now() / 1000;
+L1399|   const base = { beat: d.beat, runs: d.runs, cfg: d.cfg, voided: d.voided, kb: d.kb || null };
+L1400|   if (!d.beat) return json({ engine: "phone", why: "Cloud engine hasn't run yet. Add the Cron Trigger (every minute).", ...base });
+L1401|   if (now - d.beat > 720) return json({ engine: "phone", why: "Cloud engine stopped (last ran " + Math.round((now - d.beat) / 60) + " min ago). Check the Cron Trigger.", ...base });
+L1402|   return json({ engine: "cloud", ...base, trades: d.trades, open: d.open, done: d.done, last: d.last, sent: d.sent });
+L1403| }
+L1404| async function cfgHandler(req, url, env) {
+L1405|   if (!cOrigin(req, url)) return json({ error: "forbidden" }, 403);
+L1406|   if (!env || !env.OSHI) return json({ error: "no KV" }, 503);
+L1407|   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+L1408|   const d = await cLoad(env), c = cArm(d);
+L1409|   if (typeof b.armed === "boolean") c.armed = b.armed;
+L1410|   if (b.eng === 0 || b.eng === 1) c.eng = b.eng;
+L1411|   if (typeof b.sell === "boolean") c.sell = b.sell;
+L1412|   if (typeof b.watch === "boolean") c.watch = b.watch;
+L1413|   if (typeof b.sniper === "boolean" || b.sniper === "lock") c.sniper = b.sniper;
+L1414|   if (typeof b.calmReal === "boolean") c.calmReal = b.calmReal;
+L1415|   if (b.coins && typeof b.coins === "object") for (const k of Object.keys(COINS_DEFAULT)) if ((typeof b.coins[k] === "boolean" || b.coins[k] === "test") && c.coins[k] !== b.coins[k]) { c.coins[k] = b.coins[k]; d.since = d.since && typeof d.since === "object" ? d.since : {}; d.since[k] = Date.now() / 1000; }
+L1416|   if (typeof b.alerts === "boolean") c.alerts = b.alerts;
+L1417|   if (typeof b.strict === "boolean") c.strict = b.strict;
+L1418|   if (typeof b.kcal === "boolean") c.kcal = b.kcal;
+L1419|   if (b.feed === "book" || b.feed === "summary") c.feed = b.feed;
+L1420|   d.cfg = c;
+L1421|   if (b.reset === true) Object.assign(d, { trades: [], open: [], done: {}, voided: 0 });
+L1422|   await cSave(env, d);
+L1423|   return json({ ok: true, cfg: d.cfg });
+L1424| }
+L1425| // the phone hands over trades it made while the cloud was off (one trade per coin per round is kept)
+L1426| async function importHandler(req, url, env) {
+L1427|   if (!cOrigin(req, url)) return json({ error: "forbidden" }, 403);
+L1428|   if (!env || !env.OSHI) return json({ error: "no KV" }, 503);
+L1429|   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+L1430|   const ok = (t) => t && PAIR[t.coin] && (t.side === "UP" || t.side === "DOWN") && /^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]+$/.test(String(t.ticker || "")) && [t.ask, t.n, t.p, t.edge, t.target, t.closeAt, t.ts].every((x) => Number.isFinite(+x));
+L1431|   const d = await cLoad(env), seen = new Set([...d.trades, ...d.open].map(cTid));
+L1432|   let added = 0;
+L1433|   for (const t of (Array.isArray(b.trades) ? b.trades : []).slice(-500)) if (ok(t) && typeof t.won === "boolean" && Number.isFinite(+t.pnl) && !seen.has(cTid(t))) { seen.add(cTid(t)); d.trades.push({ ...t, seen: 1 }); added++; }
+L1434|   for (const o of (Array.isArray(b.open) ? b.open : []).slice(-20)) if (ok(o) && +o.ask >= 40 && +o.ask <= 69 && !seen.has(cTid(o))) { seen.add(cTid(o)); d.open.push({ ...o, seen: 1 }); if (d.done[o.coin] !== o.ticker && o.closeAt > Date.now() / 1000) d.done[o.coin] = o.ticker; added++; }
+L1435|   if (added) { d.trades.sort((x, y) => (x.closeAt || x.ts) - (y.closeAt || y.ts)); await cSave(env, d); }
+L1436|   return json({ ok: true, added });
+L1437| }
+L1438| 
+L1439| export default {
+L1440|   async fetch(req, env, ctx) {
+L1441|     CTX = ctx || null;
+L1442|     try {
+L1443|       const url = new URL(req.url);
+L1444|       if (url.pathname === "/api/alert") return await alertHandler(req, url, env);
+L1445|       if (url.pathname === "/api/db") return await dbHandler(env);
+L1446|       if (url.pathname === "/api/real") return await realHandler(req, url, env);
+L1447|       if (url.pathname === "/api/push/key") return json({ key: VAPID_PUBLIC });
+L1448|       if (url.pathname === "/api/push/sub" && req.method === "POST") { const sub = await req.json().catch(() => null); if (!sub || !sub.endpoint) return json({ error: "bad subscription" }, 400); let subs = []; try { subs = JSON.parse(await env.OSHI.get("pushsubs") || "[]"); } catch (e) { } subs = subs.filter((x) => x.endpoint !== sub.endpoint); subs.push(sub); subs = subs.slice(-20); await env.OSHI.put("pushsubs", JSON.stringify(subs)); return json({ ok: true, count: subs.length }); }
+L1449|       if (url.pathname === "/api/push/test" && req.method === "POST") { const dr = await pushDiag(env, { title: "Oshi ✅", body: "Phone alerts are ON — NEW TRADE / WON / LOST will show up here.", tag: "oshi-test" }); return json(dr); }
+L1450|       if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(APP_MANIFEST), { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=3600" } });
+L1451|       if (url.pathname === "/sw.js") return new Response(APP_SW, { headers: { "content-type": "application/javascript", "cache-control": "no-store" } });
+L1452|       const ic = url.pathname.match(/^\/icon-(180|192|512)\.png$/);
+L1453|       if (ic) return new Response(Uint8Array.from(atob(APP_ICONS[ic[1]]), (ch) => ch.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
+L1454|       if (url.pathname === "/api/cfg") return await cfgHandler(req, url, env);
+L1455|       if (url.pathname === "/api/import") return await importHandler(req, url, env);
+L1456|       if (url.pathname === "/api/ver") return json({ v: BUILD });
+L1457|       if (url.pathname === "/api/streaks") { if (!env || !env.OSHI) return json({ error: "no KV" }, 503); const d = await cLoad(env); return json(stkCalc(d)); }   // 5.1.7
+L1458|       if (url.pathname === "/api/ticks") { // 4.0: last ~1000 Coinbase trades so 5s/15s candles open with history
+L1459|         const coin = (url.searchParams.get("coin") || "").toUpperCase();
+L1460|         if (!PAIR[coin]) return json({ error: "bad request" }, 400);
+L1461|         try { const r = await fetch(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/trades?limit=1000`, { headers: UA }); if (!r.ok) return json({ error: "coinbase " + r.status }, 502);
+L1462|           const raw = await r.json(); return new Response(JSON.stringify((Array.isArray(raw) ? raw : []).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size]).filter((x) => x[0] > 0 && x[1] > 0).reverse()), { headers: { "content-type": "application/json", "cache-control": "no-store" } }); }
+L1463|         catch (e) { return json({ error: "coinbase unreachable" }, 502); }
+L1464|       }
+L1465|       if (url.pathname === "/api/candles") { // 3.4: 5m / 15m / 1h candles for the Practice chart
+L1466|         const coin = (url.searchParams.get("coin") || "").toUpperCase(), g = +url.searchParams.get("g");
+L1467|         if (!PAIR[coin] || ![300, 900, 3600].includes(g)) return json({ error: "bad request" }, 400);
+L1468|         try { const r = await fetch(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/candles?granularity=${g}`, { headers: UA }); if (!r.ok) return json({ error: "coinbase " + r.status }, 502);
+L1469|           const raw = await r.json(); return new Response(JSON.stringify(raw.slice(0, 300).reverse().map(([t, l, h, o, c, v]) => ({ t, o, h, l, c, v }))), { headers: { "content-type": "application/json", "cache-control": "public, max-age=20" } }); }
+L1470|         catch (e) { return json({ error: "coinbase unreachable" }, 502); }
+L1471|       }
+L1472|       if (url.pathname === "/api/result") {
+L1473|         const t = String(url.searchParams.get("ticker") || "");
+L1474|         if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]+$/.test(t)) return json({ error: "bad ticker" }, 400);
+L1475|         return json(await result(t));
+L1476|       }
+L1477|       if (url.pathname === "/api/q") {   // 3.8.7: price-only, from Kalshi's live order book (fast lane for the cockpit)
+L1478|         const coin = (url.searchParams.get("coin") || "BTC").toUpperCase();
+L1479|         if (!PAIR[coin]) return json({ error: "unknown coin" }, 400);
+L1480|         try { const kr = await kMarketsRes(coin), kj = kr.ok ? await kr.json() : { markets: [] }, m = (kj.markets || []).sort((a, b) => Date.parse(a.close_time) - Date.parse(b.close_time))[0];
+L1481|           if (!m) return json({ error: "no market" }, 404);
+L1482|           return json({ ticker: m.ticker, yes: ask(m, "yes"), no: ask(m, "no"), yb: bidOf(m, "yes"), nb: bidOf(m, "no"), closeAt: Date.parse(m.close_time) / 1000, t: Date.now() }); }
+L1483|         catch (e) { return json({ error: String(e) }, 502); }
+L1484|       }
+L1485|       if (url.pathname === "/api/state") {
+L1486|         const coin = (url.searchParams.get("coin") || "BTC").toUpperCase();
+L1487|         if (!PAIR[coin]) return json({ error: "unknown coin" }, 400);
+L1488|         try { return json(await state(coin)); }
+L1489|         catch (e) { return json({ error: String(e) }, 502); }
+L1490|       }
+L1491|       if (url.pathname === "/lib/lwc.js") return Response.redirect(LWC_CDN, 302);
+L1492|       return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" } });
+L1493|     } catch (e) {
+L1494|       return new Response("Oshi error: " + e, { status: 500 });
+L1495|     }
+L1496|   },
+L1497|   // 1.7: the Cron Trigger runs her every minute in the cloud
+L1498|   async scheduled(event, env, ctx) {
+L1499|     ctx.waitUntil(cronRun(env).catch((e) => console.log("oshi cron error", String(e))));
+L1500|   },
+L1501| };
+L1502| 
+L1503| // ===== 2.2.7: app files (manifest, service worker, icons) =====
+L1504| const APP_MANIFEST = { name: "Oshi", short_name: "Oshi", description: "Oshi · Kalshi 15-minute crypto calls", start_url: "/", scope: "/", display: "standalone", orientation: "portrait", background_color: "#061226", theme_color: "#061226",
+L1505|   icons: [{ src: "/icon-192.png?v=2", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "any maskable" }] };
+L1506| // network first for the page (always the newest Oshi), cache first for the chart library and fonts, never for live data
+L1507| const APP_SW = `const C="oshi-app-3";
+L1508| self.addEventListener("install",e=>self.skipWaiting());
+L1509| self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+L1510| self.addEventListener("fetch",e=>{const r=e.request,u=new URL(r.url);if(r.method!=="GET"||u.pathname.startsWith("/api/"))return;
+L1511|  const put=res=>{if(res&&(res.ok||res.type==="opaque")){const c=res.clone();caches.open(C).then(x=>x.put(r,c))}return res};
+L1512|  if(u.origin===self.location.origin&&(u.pathname==="/"||u.pathname==="/index.html")){e.respondWith(fetch(r).then(put).catch(()=>caches.match(r)));return}
+L1513|  if(/(^|\\.)unpkg\\.com$|fonts\\.(googleapis|gstatic)\\.com$/.test(u.hostname)||/^\\/icon-/.test(u.pathname)){e.respondWith(caches.match(r).then(m=>m||fetch(r).then(put)))}});
+L1514| self.addEventListener("push",function(e){var d={};try{d=e.data.json()}catch(x){d={title:"Oshi",body:e.data?e.data.text():""}}e.waitUntil(self.registration.showNotification(d.title||"Oshi",{body:d.body||"",icon:"/icon-192.png?v=2",badge:"/icon-192.png?v=2",tag:d.tag||"oshi",renotify:true,data:d}))});
+L1515| self.addEventListener("notificationclick",function(e){e.notification.close();var d=e.notification.data||{},u=d.url||"/",qa=d.qa;function show(u2){return clients.matchAll({type:"window",includeUncontrolled:true}).then(function(cs){for(var i=0;i<cs.length;i++){if("focus" in cs[i]){if(u2!=="/"){try{cs[i].postMessage({oshiGo:u2})}catch(x){}}return cs[i].focus()}}if(clients.openWindow)return clients.openWindow(u2)})}function note(t,b){return self.registration.showNotification(t,{body:b,icon:"/icon-192.png?v=2",badge:"/icon-192.png?v=2",tag:"oshi-res",renotify:true,data:{url:"/"}})}if(!qa){e.waitUntil(show(u));return}e.waitUntil(caches.open("oshi-tok").then(function(c){return c.match("/__tok")}).then(function(r){return r?r.text():null}).then(function(tok){if(!tok)return show(u);var buy=fetch("/api/real",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({},qa,{token:tok}))}).then(function(r){return r.json()}).then(function(j){var w=qa.cmd==="cashout"?"Cashed out ":"Tailed ";return note(j.error?"⚠️ Not done · "+qa.coin:"✅ "+w+qa.coin+(qa.side?" "+qa.side:""),String(j.error||j.msg||"").slice(0,180))}).catch(function(){return note("⚠️ Couldn’t reach Oshi","Nothing was sent. Open Oshi and tap again.")});return Promise.all([buy,show("/")])}))});`;
+L1516| const APP_ICONS = {}; /* REMOVED FOR REVIEW: app icon images */
+L1517| 

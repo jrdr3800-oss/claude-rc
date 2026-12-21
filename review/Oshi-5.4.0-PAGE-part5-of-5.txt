@@ -1,0 +1,175 @@
+OSHI 5.4.0 — PAGE (what runs on the phone: HTML + page scripts) — part 5 of 5. Line numbers Pxxxxx.
+
+P02414|      '<div class="cl-m">Last call · bought at <b>'+t.ask+'¢</b>'+(t.p!=null?" · "+Math.round(t.p*100)+"% sure":"")+" · "+tn(t)+" · "+tm(t.ts||t.t)+'</div>'+
+P02415|      rl(t)+'<div class="cl-m mute">No live call right now. The next one shows here the second she makes it.</div></div>'+fr()}
+P02416|    else{pill='<span class="pill">🔎 WATCHING</span>';body='<div class="cl-m mute" style="margin-top:8px">No call yet. The moment Oshi makes one, it shows here.</div>'}}
+P02417|   const h='<div class="cl-h"><b>📣 Oshi\'s call</b>'+pill+'</div>'+body;if(h!==last){d.innerHTML=h;last=h}}catch(e){}}
+P02418|  draw();setInterval(draw,1000);addEventListener("oshi:q",draw)})();
+P02419| 
+P02420| // 5.2.1: desktop layout (screens 1100px+ only; the phone layout is unchanged)
+P02421| try{const st=document.createElement("style");st.id="oshiDesk";st.textContent="@media (min-width:1100px){\nbody{max-width:none!important;padding:0 32px 36px 140px!important}\nbody::before{display:none}\nheader.bar{position:sticky;top:0;z-index:6;max-width:none!important;margin:0 -32px 20px -32px!important;padding:14px 32px!important;background:rgba(5,7,12,.94)!important;border-bottom:1px solid var(--line)}\nmain.view{max-width:1720px;margin-left:auto;margin-right:auto}\nnav{left:0!important;top:0!important;bottom:0!important;right:auto!important;transform:none!important;width:112px!important;max-width:none!important;padding:0!important;background:#05070c!important;border-right:1px solid var(--line);display:flex!important;align-items:stretch}\nnav>div{flex-direction:column!important;justify-content:center;width:100%!important;height:100%;gap:10px!important;padding:20px 12px!important;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}\nnav button{width:100%!important;flex:none!important;padding:14px 0!important;border-radius:14px!important}\nnav button:not(.on):hover{background:rgba(255,255,255,.06)!important}\nbutton,a,.tile,[data-v],[data-t]{cursor:pointer}\n.deck.dk2{display:grid!important;grid-template-columns:minmax(0,1fr) 460px;gap:20px;align-items:start}\n.dkL{position:sticky;top:84px;display:flex;flex-direction:column;gap:14px;min-width:0}\n.dkR{display:flex;flex-direction:column;gap:14px;min-width:0}\n.dkL>*,.dkR>*{margin:0!important;width:auto!important;max-width:none!important}\n.dkL #hero #tv{height:max(380px,calc(100vh - 520px))!important}\n#results.view.on,#brain.view.on,#settings.view.on{column-count:2;column-gap:22px}\n#results.view.on>*,#brain.view.on>*,#settings.view.on>*{break-inside:avoid;-webkit-column-break-inside:avoid}\n#brain.view.on>.v2-seg,#results.view.on>.v2-seg,.view.on>.ph:first-child{column-span:all}\n#practice.view.on{max-width:1180px}\n#brain.view.on[data-g=\"live\"],#livefeed.view.on{column-count:1;max-width:1000px}\n#toast{left:calc(50% + 56px)}\n}\n";document.head.appendChild(st)}catch(e){}
+P02422| // desktop: chart column (sticky) + side column; undone automatically below 1100px
+P02423| (function(){const mq=matchMedia("(min-width:1100px)");let L=null,R=null,home=[];
+P02424|  function on(){const tr=document.getElementById("trade"),deck=tr&&tr.querySelector(".deck");if(!deck||L)return;
+P02425|   home=[...deck.children].map(n=>[n,deck]).concat([...tr.children].filter(x=>x!==deck).map(n=>[n,tr]));
+P02426|   L=document.createElement("div");L.className="dkL";R=document.createElement("div");R.className="dkR";
+P02427|   ["score","rail","hero"].forEach(id=>{const n=document.getElementById(id);if(n&&n.parentNode===deck)L.appendChild(n)});
+P02428|   [...deck.children].forEach(n=>R.appendChild(n));[...tr.children].filter(x=>x!==deck).forEach(n=>R.appendChild(n));
+P02429|   deck.appendChild(L);deck.appendChild(R);deck.classList.add("dk2")}
+P02430|  function off(){if(!L)return;for(const[n,p]of home)p.appendChild(n);L.remove();R.remove();L=R=null;const d=document.querySelector("#trade .deck");if(d)d.classList.remove("dk2")}
+P02431|  const go2=()=>{try{mq.matches?on():off()}catch(e){}};
+P02432|  try{mq.addEventListener("change",go2)}catch(e){try{mq.addListener(go2)}catch(z){}}
+P02433|  if(document.readyState==="loading")addEventListener("DOMContentLoaded",()=>setTimeout(go2,0));else setTimeout(go2,0)})();
+P02434| 
+P02435| 
+P02436| // 5.2.4: Clean look (always last in <head> so it wins) + plain words for "Which calls"
+P02437| (function(){const st=document.createElement("style");st.id="oshiClean";st.textContent="/* 5.2.4 Clean look: one readable font, calm colors, plain case, bigger text */\n:root{--bg:#07090d;--bg2:#0c1017;--card:#10151e;--card2:#0d1219;--line:#1e2633;--ink:#f2f5f9;--mute:#9aa7b8;--teal:#3dd9c6;--sky:#6cb8ff;--up:#34d399;--dn:#ff5a7a;--gold:#3dd9c6;--em:#3dd9c6;--fh:\"Inter\",system-ui,-apple-system,sans-serif}\nhtml body,html body *:not(svg):not(path){font-family:\"Inter\",system-ui,-apple-system,\"Segoe UI\",sans-serif!important;letter-spacing:normal!important}\nhtml body{background:#07090d!important;font-size:15px;font-weight:500;color:var(--ink)}\nbody::before,body::after{display:none!important}\nh1,h2,h3,.ph,.ph h2,.sect,.btn,.pill,.seg button,nav button,.toast,.pl-lb,.sc-main small,.v-lb,.t-h b,.cb-tail,.gl-go,.lv-big,.apex-tile small,.apex-conf span,.sc-rank,.sg-h b,.cl-h b,[class*=\"gl-\"] b{text-transform:none!important}\nhtml body *{text-shadow:none!important}\n.panel,.card{background:#10151e!important;border:1px solid #1e2633!important;border-radius:18px!important;box-shadow:none!important}\n.panel::before,.panel::after,.card::before,.card::after{display:none!important}\n.ph h2,.sg-h b,.cl-h b{font-size:16px!important;font-weight:700!important;color:#f2f5f9!important}\n.sect{font-size:13px!important;font-weight:700!important;color:var(--mute)!important}\n.mute,small{color:#9aa7b8!important}\np,.mute{line-height:1.5}\n.btn{font-weight:700!important;font-size:14px!important;border-radius:12px!important;box-shadow:none!important;background:#151c27!important;border:1px solid #2a3546!important;color:#e8eef6!important}\n.btn.r{color:#ff8aa0!important;border-color:#5a2633!important;background:#1d1218!important}\n#tlUp{color:#6ee7b7!important;border-color:#1f5c48!important;background:#0f1d18!important}\n#tlDn{color:#ff8aa0!important;border-color:#5a2633!important;background:#1d1218!important}\n.pill{font-weight:700!important;font-size:12px!important;background:#151c27!important;border:1px solid #2a3546!important;color:#cfd8e3!important;box-shadow:none!important}\n.seg{background:#0b0f15!important;border:1px solid #1e2633!important;box-shadow:none!important}\n.seg button{font-weight:600!important;font-size:13px!important;color:#9aa7b8!important;box-shadow:none!important}\n.seg button.on{background:#1f2a3a!important;color:#fff!important}\nnav>div{background:rgba(13,17,24,.96)!important;border:1px solid #1e2633!important;box-shadow:0 8px 24px #0008!important}\nnav button{font-weight:600!important;font-size:11px!important;color:#8b97a8!important;background:none!important;box-shadow:none!important}\nnav button.on{background:#1f2a3a!important;color:#fff!important}\nheader.bar,header{background:transparent}\n.up{color:var(--up)!important}.dn{color:var(--dn)!important}\n.toast{background:#f2f5f9!important;color:#07090d!important;font-weight:700!important;box-shadow:0 8px 24px #0009!important}\n.inp,.rin,input,select{background:#0b0f15!important;border:1px solid #2a3546!important;color:#f2f5f9!important;border-radius:10px!important;box-shadow:none!important}\n.row{border-color:#1a212c!important}\n.cl-row,.sg-why{background:#0b0f15!important;border-color:#1e2633!important}\n/* the one real-money filter is \"Which calls\"; the old Classic-only switches are retired */\ndiv:has(>#snipe),div:has(>#snipe)+p,#bestlock,#calmtog,#bestinfo{display:none!important}\nsection.score,#score{background:#10151e!important;border:1px solid #1e2633!important;box-shadow:none!important}\n#score::before,#score::after{display:none!important}\n.tile{background:#10151e!important;border:1px solid #1e2633!important;box-shadow:none!important}\n.tile.on{border-color:#3dd9c6!important}\n.tile::before,.tile::after{display:none!important}\n#score .sc-pnl,#score [class*=\"pnl\"]{-webkit-text-fill-color:currentColor!important;background:none!important;color:#f2f5f9!important}\n.plock{background:#10151e!important;border:1px solid #1e2633!important;box-shadow:none!important}\n.plock::before,.plock::after{display:none!important}\nhtml body .rin,html body .inp,html body input,html body select{box-shadow:none!important;filter:none!important}\n";
+P02438|  const last=()=>{try{document.head.appendChild(st)}catch(e){}};last();addEventListener("DOMContentLoaded",last);addEventListener("load",()=>{last();setTimeout(last,1500)});
+P02439|  const W={mirror:"Real money buys every paper call the moment Oshi makes it and sells the moment paper cashes out. Same coins, same hours, no extra filters, no arena copies. Size follows your $ per trade.",edge:"Real money takes any Ultimate or Classic call worth 12¢+ more than it costs after fees. Her strongest group: 83% won, best profit per trade, steady across both halves of her record.",
+P02440|   plus:"Real money takes Ultimate calls only. Good, but her record shows Best edge made more per trade.",
+P02441|   classic:"Real money takes Classic calls only.",both:"Real money takes every Ultimate and Classic call (weekday daytime).",
+P02442|   all:"Real money takes every call, any hour, weekends too. Most trades, most risk.",manual:"Real money only buys when you tap BUY UP / BUY DOWN."};
+P02443|  const upd=()=>{const s=document.getElementById("rtiers"),p=document.getElementById("rtiersInfo");if(s&&p){const t=W[s.value]||"";if(p.textContent!==t)p.textContent=t}};
+P02444|  document.addEventListener("change",e=>{if(e.target&&e.target.id==="rtiers")upd()});setInterval(upd,1000);upd()})();
+P02445| 
+P02446| 
+P02447| // 5.2.25: Oshi 6 "Midnight" look + speed (chart draws only when on screen and something changed)
+P02448| (function(){const st=document.createElement("style");st.id="oshi6";st.textContent="/* ===== 5.2.25 \u00b7 Oshi 6 \"Midnight\" look \u2014 one layer on top, last in <head> so it wins ===== */\n:root{--bg:#05070b;--bg2:#0a0d13;--card:#0e1219;--card2:#0b0f15;--line:#1a2130;--ink:#f4f7fb;--mute:#8d97a8;--teal:#2fe6c8;--sky:#7aa8ff;--vio:#8b7bff;--up:#2fe089;--dn:#ff4f74;--gold:#2fe6c8;--em:#2fe6c8;\n --acc:linear-gradient(135deg,#2fe6c8 0%,#5aa8ff 55%,#8b7bff 100%);--r:20px}\nhtml body{background:radial-gradient(900px 420px at 50% -220px,#1a2b4a55,#0000 70%),#05070b!important;font-size:15px;font-weight:500;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}\n/* header */\nheader.bar,.bar{padding:14px 2px 10px!important}\n.who h1{font-size:23px!important;font-weight:800!important;letter-spacing:-.02em!important;background:var(--acc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}\n.pill.ver{background:#0e1219!important;border:1px solid #1a2130!important;color:#8d97a8!important;font-weight:600!important}\n/* cards */\n.panel,.card,section.score,#score,.tile,.plock{background:linear-gradient(180deg,#10151e 0%,#0c1017 100%)!important;border:1px solid #1a2130!important;border-radius:var(--r)!important;box-shadow:inset 0 1px 0 #ffffff0a,0 10px 30px -18px #000c!important}\n.panel{margin-top:14px!important;padding:16px!important}\n.ph h2,.sg-h b,.cl-h b{font-size:16px!important;font-weight:750!important;letter-spacing:-.01em!important;color:#f4f7fb!important}\n.ph{margin-bottom:12px!important}\n.sect{font-size:12px!important;font-weight:700!important;letter-spacing:.06em!important;text-transform:uppercase!important;color:#6f7a8c!important}\n.mute,small{color:#8d97a8!important}\n/* big numbers */\n.n,.price .n,#score .sc-pnl,[class*=\"big\"]{font-weight:800!important;letter-spacing:-.02em!important;font-variant-numeric:tabular-nums}\n.timer .n{color:#2fe6c8!important}\n/* coin tiles */\n.tile{border-radius:16px!important}\n.tile.on{border-color:transparent!important;background:linear-gradient(#0e1219,#0e1219) padding-box,var(--acc) border-box!important;border:1.5px solid transparent!important}\n/* buttons */\n.btn{border-radius:14px!important;font-weight:700!important;background:#141a24!important;border:1px solid #243046!important;color:#eef3f9!important;transition:transform .08s ease,background .15s ease}\n.btn:active,.seg button:active,nav button:active{transform:scale(.97)}\n.btn.r{color:#ff8ca3!important;border-color:#4a1f2b!important;background:#1a0f15!important}\n#tlUp{color:#7cf2bb!important;border-color:#1c5a42!important;background:linear-gradient(180deg,#10261d,#0c1a15)!important}\n#tlDn{color:#ff8ca3!important;border-color:#5a2232!important;background:linear-gradient(180deg,#271018,#1a0c11)!important}\n/* pills + chips */\n.pill{border-radius:999px!important;background:#121823!important;border:1px solid #222c3d!important;color:#cdd6e2!important;font-weight:650!important}\n.pill.r{background:#24101a!important;border-color:#5a2232!important;color:#ff8ca3!important}\n.chip{background:#0b0f15!important;border:1px solid #1a2130!important;border-radius:12px!important}\n/* segmented controls */\n.seg{background:#080b10!important;border:1px solid #1a2130!important;border-radius:14px!important;padding:3px!important}\n.seg button{border-radius:11px!important;color:#8d97a8!important;font-weight:600!important}\n.seg button.on{background:#1b2333!important;color:#fff!important;box-shadow:inset 0 0 0 1px #2c3850,0 2px 8px -2px #000a!important}\n/* bottom bar: solid (no blur = smoother scrolling), active tab gets the accent */\nnav{background:linear-gradient(#05070b00,#05070b 40%)!important}\nnav>div{background:#0c1017f7!important;border:1px solid #1a2130!important;border-radius:22px!important;box-shadow:0 12px 30px -8px #000d!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\nnav button{color:#7d8798!important;font-weight:600!important;border-radius:16px!important}\nnav button.on{color:#05070b!important;background:var(--acc)!important;box-shadow:0 6px 18px -6px #2fe6c899!important}\n/* inputs */\n.inp,.rin,input,select{background:#080b10!important;border:1px solid #243046!important;border-radius:12px!important}\n.row{border-color:#151b26!important}\n.cl-row,.sg-why{background:#0a0d13!important;border-color:#1a2130!important;border-radius:14px!important}\n.toast{border-radius:14px!important}\n.up{color:var(--up)!important}.dn{color:var(--dn)!important}\n/* charts sit on the card */\ncanvas{background:#070a0f!important;border-radius:14px!important}\n/* ---- speed: skip drawing cards that are off screen; no glow animations ---- */\n.panel:not(:has(canvas)):not(:has(.tv-lightweight-charts)):not(:has(table)){content-visibility:auto;contain-intrinsic-size:auto 360px}\n@keyframes cbp{50%{opacity:.75}}@keyframes oshiBeat{50%{opacity:.8}}@keyframes breathe{50%{opacity:.7}}@keyframes slide{to{opacity:.9}}\nhtml body *{scroll-behavior:auto}\n.sc-fire,.dot{animation:none!important}\n";
+P02449|  const last=()=>{try{document.head.appendChild(st)}catch(e){}};last();addEventListener("DOMContentLoaded",last);addEventListener("load",()=>{last();setTimeout(last,1500);setTimeout(last,4000)});
+P02450|  const ver=()=>{for(const e of document.querySelectorAll(".pill.ver")){const t="v"+(window.OSHI_BUILD||"");if(e.firstChild&&e.firstChild.nodeType===3){if(e.firstChild.nodeValue!==t)e.firstChild.nodeValue=t}else if(e.textContent!==t)e.textContent=t}};
+P02451|  let io=null;const watch=()=>{try{if(io||typeof CHT==="undefined"||!CHT.c||!CHT.c.chartElement)return;const el=CHT.c.chartElement();if(!el||!window.IntersectionObserver)return;io=new IntersectionObserver(es=>{for(const e of es)window.__chV=e.isIntersecting},{rootMargin:"120px"});io.observe(el)}catch(e){}};
+P02452|  addEventListener("load",()=>{ver();watch();setTimeout(()=>{ver();watch()},2000)});setInterval(()=>{ver();watch()},3000);
+P02453|  addEventListener("change",e=>{if(e.target&&e.target.id==="rtiers"&&e.target.value==="all"){const p=document.getElementById("rtiersInfo");if(p)setTimeout(()=>{p.textContent="Real money takes every call, any hour, weekends too, plus the arena copies. Most trades: keep $ per trade small and a daily loss limit on."},50)}});
+P02454| })();
+P02455| 
+P02456| </script>
+P02457| <!-- ===== PRO53 (5.3 Pro look + Honest check) ===== -->
+P02458| <script>
+P02459| window.__PRO53_CSS="/* ===== 5.3.0 \u00b7 Pro look: calmer colors, cleaner cards, tidy numbers (Settings \u2192 Pro look turns it off) ===== */\nhtml.pro{--bg:#06080c;--bg2:#0a0d12;--card:#0c1016;--line:#1b2230;--ink:#eef2f7;--mute:#8a94a6;--up:#22d39a;--dn:#ff5a76;--teal:#3fd6c6}\nhtml.pro body{background:radial-gradient(1000px 380px at 50% -200px,#13223d66,#0000 70%),#06080c!important;font-family:Inter,system-ui,-apple-system,\"Segoe UI\",sans-serif!important;font-feature-settings:\"tnum\" 1,\"cv11\" 1;letter-spacing:-.005em}\nhtml.pro .up{color:#22d39a!important;text-shadow:none!important}\nhtml.pro .dn{color:#ff5a76!important;text-shadow:none!important}\n/* cards */\nhtml.pro body .panel,html.pro body .card,html.pro body #score{background:#0c1016!important;border:1px solid #1b2230!important;border-radius:18px!important;box-shadow:0 1px 0 #ffffff08 inset,0 12px 32px -24px #000!important}\nhtml.pro body .panel{padding:16px!important;margin-top:12px!important}\nhtml.pro body .ph{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px!important}\nhtml.pro body .ph h2{font-size:15.5px!important;font-weight:700!important;letter-spacing:-.01em!important;color:#eef2f7!important;text-shadow:none!important}\nhtml.pro body .sect{font-size:11.5px!important;letter-spacing:.09em!important;color:#6b7588!important;font-weight:700!important}\nhtml.pro body .pill{background:#121823!important;border:1px solid #232c3c!important;color:#b8c2d1!important;font-weight:600!important;box-shadow:none!important}\nhtml.pro body .pill.r{background:#1e1016!important;border-color:#4b1f2b!important;color:#ff8da2!important}\n/* rows + tables */\nhtml.pro body .row{border-color:#161c27!important}\nhtml.pro body table th{font-size:11px!important;font-weight:650!important;letter-spacing:.06em!important;text-transform:uppercase;color:#6b7588!important;text-shadow:none!important}\nhtml.pro body table td{border-color:#151b25!important}\nhtml.pro #bars1 .row>div,html.pro #bars2 .row>div{width:100%;align-self:stretch}\nhtml.pro #bars1 .row>div:first-child,html.pro #bars2 .row>div:first-child{gap:10px}\nhtml.pro #bars1 .row i,html.pro #bars2 .row i{background:linear-gradient(90deg,#2bb3a3,#4f8dff)!important}\n/* big numbers */\nhtml.pro body .sc>div{background:#0a0e14!important;border:1px solid #19202c!important;border-radius:14px!important}\nhtml.pro body .n,html.pro body .sc-pnl{font-weight:750!important;letter-spacing:-.02em!important;text-shadow:none!important}\n/* buttons */\nhtml.pro body .btn{border-radius:12px!important;background:#121823!important;border:1px solid #232c3c!important;color:#e9eef5!important;box-shadow:none!important}\nhtml.pro body .seg{background:#080b10!important;border:1px solid #1b2230!important}\nhtml.pro body .seg button.on{background:#1a2230!important;color:#fff!important;box-shadow:inset 0 0 0 1px #2b3547!important}\n/* bottom bar */\nhtml.pro body nav>div{background:#0b0f15e6!important;-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid #1d2532!important;box-shadow:0 12px 40px -12px #000d!important}\nhtml.pro body nav button{color:#7f8a9c!important;font-weight:600!important;text-shadow:none!important}\nhtml.pro body nav button.on{color:#fff!important;background:#18202d!important;box-shadow:inset 0 0 0 1px #2a3446!important}\nhtml.pro body nav button.on i{filter:none!important}\n/* Honest check */\nhtml.pro .hc-tiles,.hc-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.hc-tiles>div{background:#0a0e14;border:1px solid #19202c;border-radius:14px;padding:10px 10px 9px;display:flex;flex-direction:column;gap:3px;min-width:0}\n.hc-tiles small{font-size:11px;color:var(--mute);font-weight:600}\n.hc-tiles b{font-size:19px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}\n.hc-say{font-size:13.5px;line-height:1.45;margin:10px 2px 0;color:#c9d1dd}\n.hc-note{font-size:12px;line-height:1.45;margin:8px 2px 0;color:var(--mute)}\n.hc-h{margin:16px 2px 6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7588}\n.hc-t{width:100%;border-collapse:collapse;font-size:13px}\n.hc-t th{text-align:left;padding:6px 4px;font-size:10.5px;color:#6b7588;font-weight:650;letter-spacing:.06em;text-transform:uppercase}\n.hc-t td{padding:8px 4px;border-top:1px solid #151b25;white-space:nowrap}\n.hc-t td.hc-rule{white-space:normal;line-height:1.3;font-size:12.5px}\n.hc-bar{width:28%}\n.hc-bar i{display:block;height:6px;border-radius:6px;background:#22d39a}\n.hc-bar i.dn{background:#ff5a76}\n/* Pro look switch in Settings */\n.pro-sw{display:flex;align-items:center;justify-content:space-between;gap:10px}\n.pro-sw button{border-radius:999px;padding:7px 14px;font-weight:700;border:1px solid #2a3446;background:#121823;color:#e9eef5}\n.pro-sw button.on{background:#123a31;border-color:#1f6b59;color:#7ef0cf}\n#honest p,#honest .hc-h{text-align:left!important}\n#honest p b{display:inline!important;font-size:inherit!important;margin:0!important}\n#honest .hc-tiles>div{text-align:left!important;align-items:flex-start}\n#honest .hc-tiles b{display:block!important}\n#honest .hc-t th:not(:first-child),#honest .hc-t td:not(:first-child){text-align:right}\n#honest .hc-t td.hc-bar{text-align:left;padding-left:12px}\n";
+P02460| // ===== 5.3.0 · Honest check card + Pro look (one layer on top; nothing else changes) =====
+P02461| (function () {
+P02462|   "use strict";
+P02463|   var $id = function (i) { return document.getElementById(i); };
+P02464|   var money = function (v) { return (v < 0 ? "-" : "+") + "$" + Math.abs(v).toFixed(2); };
+P02465|   var cl = function (v) { return v >= 0 ? "up" : "dn"; };
+P02466|   var feeOf = function (n, c) { var a = c / 100; return 0.07 * a * (1 - a) * n; };
+P02467|   var pct = function (a, b) { return b ? Math.round(a / b * 100) : 0; };
+P02468| 
+P02469|   var proOn = function () { try { return localStorage.getItem("oshi.pro53") !== "0"; } catch (e) { return true; } };
+P02470|   function look() { document.documentElement.classList.toggle("pro", proOn()); }
+P02471|   look();
+P02472|   function sw() {
+P02473|     if ($id("proSw")) return; var v = $id("settings"); if (!v) return;
+P02474|     var p = document.createElement("div"); p.className = "panel"; p.id = "proSw";
+P02475|     p.innerHTML = '<div class="pro-sw"><div><b>✨ Pro look</b><div class="mute" style="font-size:12px;margin-top:2px">Calmer colors and cleaner cards (5.3)</div></div><button type="button"></button></div>';
+P02476|     var first = v.querySelector(".panel"); if (first) v.insertBefore(p, first); else v.appendChild(p);
+P02477|     var b = p.querySelector("button"), paint = function () { var on = proOn(); b.textContent = on ? "On" : "Off"; b.className = on ? "on" : ""; };
+P02478|     b.addEventListener("click", function () { try { localStorage.setItem("oshi.pro53", proOn() ? "0" : "1"); } catch (e) {} look(); paint(); }); paint();
+P02479|   }
+P02480|   function css() {
+P02481|     if ($id("pro53")) { document.head.appendChild($id("pro53")); return; }
+P02482|     var st = document.createElement("style"); st.id = "pro53"; st.textContent = window.__PRO53_CSS || ""; document.head.appendChild(st);
+P02483|   }
+P02484| 
+P02485|   function mount() {
+P02486|     if ($id("honest")) return true;
+P02487|     var sn = $id("snote"); if (!sn) return false;
+P02488|     var pan = sn.closest(".panel"); if (!pan) return false;
+P02489|     var p = document.createElement("div"); p.className = "panel hc"; p.id = "honest";
+P02490|     p.innerHTML = '<div class="ph"><h2>🧪 Honest check</h2><span class="pill">new</span></div><div id="hcBody"><p class="mute">Loading her record…</p></div>';
+P02491|     pan.parentNode.insertBefore(p, pan.nextSibling);
+P02492|     return true;
+P02493|   }
+P02494| 
+P02495|   // what a cut-loss rule would have done, on trades where 5.3 saw the price at that moment
+P02496|   var RULES = [
+P02497|     { k: "b3", s: 180, thr: 35, lab: "Sell if it's 35¢ or less with 3 min left" },
+P02498|     { k: "b2", s: 120, thr: 25, lab: "Sell if it's 25¢ or less with 2 min left" },
+P02499|     { k: "b1", s: 60, thr: 15, lab: "Sell if it's 15¢ or less with 1 min left" }
+P02500|   ];
+P02501|   function ruleTest(T, r) {
+P02502|     var hit = 0, back = 0, diff = 0;
+P02503|     for (var i = 0; i < T.length; i++) {
+P02504|       var t = T[i], b = t[r.k];
+P02505|       if (b == null || b > r.thr) continue;
+P02506|       if (t.graded === "sold" && t.sell && t.sell.left > r.s) continue; // she had already cashed out
+P02507|       var alt = t.n * (b - t.ask) / 100 - feeOf(t.n, t.ask) - feeOf(t.n, Math.max(1, b));
+P02508|       hit++; if (t.pnl > 0 || t.heldWon) back++; diff += alt - t.pnl;
+P02509|     }
+P02510|     return { hit: hit, back: back, diff: diff };
+P02511|   }
+P02512| 
+P02513|   var lastSig = "";
+P02514|   function render() {
+P02515|     if (typeof DB === "undefined" || !DB || !Array.isArray(DB.trades)) return;
+P02516|     if (!mount()) return;
+P02517|     var T = DB.trades.filter(function (x) { return x && !x.test && typeof x.pnl === "number"; });
+P02518|     var sig = T.length + "|" + (T.length ? T[T.length - 1].ts : 0);
+P02519|     if (sig === lastSig) return; lastSig = sig;
+P02520|     var body = $id("hcBody");
+P02521|     if (T.length < 10) { body.innerHTML = '<p class="mute">Needs 10 graded trades first (' + T.length + ' so far).</p>'; return; }
+P02522| 
+P02523|     var W = T.filter(function (x) { return x.pnl > 0; }), L = T.filter(function (x) { return x.pnl <= 0; });
+P02524|     var sum = function (a, f) { var s = 0; for (var i = 0; i < a.length; i++) s += f ? f(a[i]) : a[i].pnl; return s; };
+P02525|     var aw = W.length ? sum(W) / W.length : 0, al = L.length ? -sum(L) / L.length : 0;
+P02526|     var be = aw + al > 0 ? al / (aw + al) * 100 : 0, wr = T.length ? W.length / T.length * 100 : 0, cush = wr - be;
+P02527|     var h = "";
+P02528| 
+P02529|     // 1. wins vs losses
+P02530|     h += '<div class="hc-tiles"><div><small>Avg win</small><b class="up">' + money(aw) + '</b></div><div><small>Avg loss</small><b class="dn">' + money(-al) +
+P02531|       '</b></div><div><small>Needs to win</small><b>' + Math.round(be) + '%</b><small>she wins ' + Math.round(wr) + '%</small></div></div>';
+P02532|     h += '<p class="hc-say">' + (cush >= 0
+P02533|       ? 'One loss costs about <b>' + (aw > 0 ? (al / aw).toFixed(1) : "–") + ' wins</b>. She wins ' + Math.round(wr) + '% and needs ' + Math.round(be) + '%, so she has a <b class="up">' + Math.round(cush) + '-point cushion</b>.'
+P02534|       : 'One loss costs about <b>' + (aw > 0 ? (al / aw).toFixed(1) : "–") + ' wins</b>. She wins ' + Math.round(wr) + '% but needs ' + Math.round(be) + '%: <b class="dn">losing money</b>.') + '</p>';
+P02535| 
+P02536|     // 2. by buy price
+P02537|     var bands = [[40, 49], [50, 59], [60, 69], [70, 74]], rows = "";
+P02538|     var best = -1e9;
+P02539|     var bandRows = bands.map(function (b) { var s = T.filter(function (x) { return x.ask >= b[0] && x.ask <= b[1]; }); var per = s.length ? sum(s) / s.length : 0; if (s.length >= 10) best = Math.max(best, per); return { b: b, s: s, per: per }; });
+P02540|     bandRows.forEach(function (r) {
+P02541|       var n = r.s.length; if (!n) return;
+P02542|       rows += '<tr><td>' + r.b[0] + '–' + r.b[1] + '¢</td><td>' + n + '</td><td>' + pct(r.s.filter(function (x) { return x.pnl > 0; }).length, n) + '%</td><td class="' + cl(r.per) + '">' + money(r.per) + '</td><td class="hc-bar"><i style="width:' + Math.max(4, Math.min(100, Math.abs(r.per) / Math.max(0.01, Math.abs(best)) * 100)) + '%" class="' + cl(r.per) + '"></i></td></tr>';
+P02543|     });
+P02544|     h += '<div class="hc-h">By buy price</div><table class="hc-t"><thead><tr><th>Paid</th><th>Trades</th><th>Won</th><th>Per trade</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+P02545|     h += '<p class="hc-note">Cheaper buys pay more when they win and cost less when they lose.</p>';
+P02546| 
+P02547|     // 3. cash out vs hold
+P02548|     var S = T.filter(function (x) { return x.graded === "sold" && typeof x.heldPnl === "number"; });
+P02549|     if (S.length >= 10) {
+P02550|       var got = sum(S), held = sum(S, function (x) { return x.heldPnl; });
+P02551|       h += '<div class="hc-h">Cash-outs vs holding to the end</div><p class="hc-say">On ' + S.length + ' cash-outs she made <b class="' + cl(got) + '">' + money(got) + '</b>. Holding them to the end would have made <b class="' + cl(held) + '">' + money(held) + '</b>. ' +
+P02552|         (got >= held ? 'Cashing out is <b class="up">worth ' + money(got - held) + '</b>, so it stays on.' : 'Holding would have made <b class="dn">' + money(held - got) + ' more</b>.') + '</p>';
+P02553|     }
+P02554| 
+P02555|     // 4. live price check
+P02556|     var K = T.filter(function (x) { return typeof x.bk === "number"; });
+P02557|     if (K.length) {
+P02558|       var gap = sum(K, function (x) { return x.bk - x.ask; }) / K.length;
+P02559|       var live = sum(K, function (x) { return x.pnl - x.n * (x.bk - x.ask) / 100 - (feeOf(x.n, x.bk) - feeOf(x.n, x.ask)); }), pap = sum(K);
+P02560|       h += '<div class="hc-h">Paper price vs real price</div><p class="hc-say">' + (Math.abs(gap) < 0.5 && Math.abs(live - pap) < 0.01
+P02561|         ? 'She trades on the live order book, so her ' + K.length + ' recent paper trades used real prices: <b class="' + cl(pap) + '">' + money(pap) + '</b>.'
+P02562|         : 'On ' + K.length + ' calls the real price was <b>' + (gap >= 0 ? gap.toFixed(1) + '¢ higher' : (-gap).toFixed(1) + '¢ lower') + '</b> than her paper price. Paper says <b class="' + cl(pap) + '">' + money(pap) + '</b>; at real prices it would be about <b class="' + cl(live) + '">' + money(live) + '</b>.') + '</p>';
+P02563|     } else {
+P02564|       h += '<div class="hc-h">Paper price vs real price</div><p class="hc-note">Starting now, every call also saves the real order-book price, so this shows what real money would have paid.</p>';
+P02565|     }
+P02566| 
+P02567|     // 5. cut-loss test
+P02568|     var C = T.filter(function (x) { return x.b1 != null || x.b2 != null || x.b3 != null; });
+P02569|     h += '<div class="hc-h">Cut-loss test</div>';
+P02570|     if (C.length < 20) {
+P02571|       h += '<p class="hc-note">Collecting: ' + C.length + ' of 20 trades tracked. Each trade now saves its price at 3, 2 and 1 min left, so these rules can be tested on her real record. Paper and real money don\'t change.</p>';
+P02572|     } else {
+P02573|       h += '<table class="hc-t"><thead><tr><th>Rule</th><th>Cut</th><th>Came back</th><th>Result</th></tr></thead><tbody>' + RULES.map(function (r) { var z = ruleTest(C, r); return '<tr><td class="hc-rule">' + r.lab + '</td><td>' + z.hit + '</td><td>' + z.back + '</td><td class="' + cl(z.diff) + '">' + (z.hit ? money(z.diff) : '–') + '</td></tr>'; }).join("") + '</tbody></table>';
+P02574|       h += '<p class="hc-note">Tested on ' + C.length + ' tracked trades. Green means the rule would have made more money than what she did.</p>';
+P02575|     }
+P02576|     body.innerHTML = h;
+P02577|   }
+P02578| 
+P02579|   function tick() { try { css(); look(); sw(); render(); } catch (e) { if (window.console) console.warn("pro53", e); } }
+P02580|   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tick); else tick();
+P02581|   addEventListener("load", function () { tick(); setTimeout(tick, 1500); });
+P02582|   setInterval(function () { if (!document.hidden) { try { render(); } catch (e) {} } }, 3000);
+P02583| })();
+P02584| 
+P02585| </script>
+P02586| 

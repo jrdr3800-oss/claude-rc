@@ -1,0 +1,291 @@
+OSHI 5.4.0 — Cloudflare Worker ENGINE (server code) — part 4 of 4 — lines 1230–1517
+Line numbers (Lxxxx) match the real file. Big page/icon strings were removed; the page code is in the separate PAGE files.
+
+L1230|     if (a0 != null && Number(b.lim) > 0 && a0 > Number(b.lim) + 4) return json({ error: coin + " " + side + " already ran to " + a0 + "¢ (her limit " + Math.round(Number(b.lim)) + "¢). Skipped, no money spent." }); // 5.2.6: alert taps never chase
+L1231|     if (a0 == null) return json({ error: "Kalshi has no " + side + " price right now." });
+L1232|     if (a0 < 2 || a0 > 98) return json({ error: coin + " " + side + " is " + a0 + "¢ — the round is basically decided. No money spent." });
+L1233|     if (R.pend || R.pos.some((p) => p.tk === m.ticker && p.coin === coin)) return json({ error: "You already have a real " + coin + " trade this round." });
+L1234|     const st = rStats(R, now), roll = R.L.reduce((x, y) => x + (now - (y.t || 0) <= 86400000 ? (y.pnl || 0) : 0), 0);
+L1235|     if (st.pnl <= -R.day || roll <= -R.day) return json({ error: "Your daily loss limit ($" + R.day + ") is used up. Real money rests until tomorrow." });
+L1236|     if (st.n >= R.max) return json({ error: "Already " + st.n + " real trades today (your limit is " + R.max + ")." });
+L1237|     // 5.2.3: her losing-streak brakes rest HER auto-trades only; your own taps follow your daily loss limit + max trades above
+L1238|     const top = Math.min(a0 + 2, 99), lim = rr2(top / 100), room = rr2(R.day + Math.min(0, st.pnl) - st.risk);
+L1239|     const n = Math.floor(Math.min(R.per, room) / (lim + rFee(lim) + 0.005));
+L1240|     if (n < 1) return json({ error: "Not enough left of today's loss limit for one contract." });
+L1241|     const pp = Number(b.ps), cid = "oshi-m-" + now;
+L1242|     R.pend = { tk: m.ticker, coin, side, n, lim, cid, t: now, close: closeMs, tier: "manual", p: pp >= 0 && pp <= 1 ? pp : null }; await rSave(env, R);
+L1243|     let r; try { r = await rOrder(env, m.ticker, side, n, lim, cid, true); } catch (e) { r = { ok: false, net: false, err: String(e.message || e) }; }
+L1244|     if (!r.ok) { if (!r.net) R.pend = null; R.err = { t: now, m: "Tail: " + r.err }; await rSave(env, R);
+L1245|       if (/insufficient/i.test(r.err)) { const need = rr2(n * (lim + rFee(lim))); let mo = null; try { mo = await rMoney(env); } catch {}
+L1246|         return json({ error: "Kalshi says there isn't enough money available for this order (it needed about $" + need.toFixed(2) + "). What Kalshi shows the bot right now: " + (mo ? mo.text : "couldn't read the balance") + ". Kalshi's exact replies: " + String(r.err).split(" · Kalshi said:")[0].slice(0, 300) + "" }); }
+L1247|       return json({ error: "Kalshi said no: " + String(r.err).split(" · Kalshi said:")[0] }); }
+L1248|     R.pend = null; R.err = null;
+L1249|     if (!(r.filled > 0)) { rNote(R, now, "Tail missed " + coin + " " + side + ": nobody was selling at " + top + "¢ or less."); await rSave(env, R); return json({ ok: true, msg: "Nobody was selling " + coin + " " + side + " at " + top + "¢ or less this second. No money spent — tap again if it's still a good price.", view: rView(env, R) }); }
+L1250|     const px = r.px != null ? r.px : lim, fee = r.fee > 0 ? rr2(r.fee * r.filled) : rFeeN(r.filled, px), cost = rr2(r.filled * px + fee);
+L1251|     R.pos.push({ tk: m.ticker, coin, side, n: r.filled, px, cost, t: now, close: closeMs, day: rDay(now), tier: "manual", p: pp >= 0 && pp <= 1 ? pp : null });
+L1252|     R.tried = R.tried.concat([coin + "|" + m.ticker]).slice(-120);
+L1253|     rNote(R, now, "You tailed " + coin + " " + side + ": " + r.filled + " at " + Math.round(px * 100) + "¢ = $" + cost.toFixed(2));
+L1254|     await rSave(env, R);
+L1255|     await later(rTell(env, "💵 REAL BUY (you tailed) · " + coin + " " + side + " · " + r.filled + " at " + Math.round(px * 100) + "¢ = $" + cost.toFixed(2) + ". Held to Kalshi's result."));
+L1256|     return json({ ok: true, msg: "Bought " + r.filled + " " + coin + " " + side + " at " + Math.round(px * 100) + "¢ ($" + cost.toFixed(2) + ").", view: rView(env, R) });
+L1257|   }
+L1258|   if (b.cmd === "set") { await rSave(env, R); return json({ ok: true, msg: "Saved.", view: rView(env, R) }); }
+L1259|   if (b.cmd === "clearhist") { const n = R.L.length; R.L = []; R.err = null; rNote(R, now, "You cleared the real-money history (" + n + " trade" + (n === 1 ? "" : "s") + "). Nothing changed on Kalshi."); await rSave(env, R); return json({ ok: true, msg: "History cleared (" + n + "). Nothing changed on Kalshi; open real trades are kept.", view: rView(env, R) }); }
+L1260|   if (b.cmd === "autoon") { R.auto = true; rNote(R, now, "You turned auto-sell on (under " + R.below + "%)"); await rSave(env, R); return json({ ok: true, msg: "Auto-sell is ON: real trades under " + R.below + "% sure are sold at her cash-out signal; " + R.below + "%+ calls ride to the end.", view: rView(env, R) }); }
+L1261|   if (b.cmd === "check" || b.cmd === "arm") {
+L1262|     if (!liveKeys(env)) return json({ error: "Add the KALSHI_KEY_ID and KALSHI_PRIVATE_KEY secrets to this Worker first." });
+L1263|     let x; try { x = await balReq(env); } catch (e) { return json({ error: String(e.message || e) }); }
+L1264|     if (!x.ok) return json({ error: liveErr(x) });
+L1265|     const bal = "$" + ((x.j.balance || 0) / 100).toFixed(2); if (b.cmd === "check") R.err = null; const mo = b.cmd === "check" ? { ok: true, text: rMoneyText(x.j) + " · " + (await rOrdersText(env)) } : null;
+L1266|     if (b.cmd === "check") { await rSave(env, R); return json({ ok: true, msg: "✅ Kalshi keys work (v2.2.6). " + mo.text + (liveBase(env).indexOf("demo") >= 0 ? " (DEMO account)" : ""), view: rView(env, R) }); }
+L1267|     if (String(b.confirm || "").trim().toUpperCase() !== "REAL MONEY") return json({ error: "Type REAL MONEY to confirm." });
+L1268|     R.armed = true; R.armedAt = now; R.err = null; rNote(R, now, "You turned real money on"); await rSave(env, R);
+L1269|     return json({ ok: true, msg: "Real money is ON: $" + R.per + " a trade, " + (R.tiers === "mirror" ? "🪞 every paper call, bought and sold exactly when paper does" : R.tiers === "edge" ? "Best-edge calls (12¢+ edge, Ultimate or Classic)" : R.tiers === "all" ? "EVERY Ultimate + Classic call, any hour, weekends too, plus the arena copies" : R.tiers === "both" ? "Ultimate and Classic" : R.tiers === "classic" ? "Classic calls only" : R.tiers === "manual" ? "only your Tail taps" : "Ultimate calls only") + ", up to " + R.max + " trades a day, stops for the day at -$" + R.day + ". Balance " + bal + ".", view: rView(env, R) });
+L1270|   }
+L1271|   return json({ error: "unknown command" }, 400);
+L1272| }
+L1273| 
+L1274| let RCUR = null;
+L1275| // 5.2.12.5 FOLLOW THE ARENA. Once Oshi Arena proves a 🔥 Best-edge version on a coin (passed its 30-trade 🏁 trial there, still up, not benched),
+L1276| // real money on THAT coin copies that version's bets and its early sells instead of Oshi's own calls. Other coins: unchanged.
+L1277| // Only in the "Best edge" real-money setting. Every real-money guard still applies (your $ per trade, daily loss, trades a day, 40-74c, hour/weekend brakes, stop-loss).
+L1278| // Needs a Service binding named ARENA (Worker > Settings > Bindings > Service binding > your Oshi Arena worker). No binding, arena down or nothing proven = no change.
+L1279| // 5.2.12.5: also follows a 💪 STRONG version (Arena 1.6+): 20+ trades on that coin, 60%+ won, up, not benched, within 20% of its best. It drops out the moment that stops being true.
+L1280| let FOL = null, FOLT = 0;
+L1281| async function folLoad(env, force) {
+L1282|   if (!env || !env.ARENA || typeof env.ARENA.fetch !== "function") { FOL = null; return; }
+L1283|   if (!force && Date.now() - FOLT < 5000) return;   // 5.2.12.6: check the arena every ~6 s (was 15 s) so copies catch the arena's price
+L1284|   FOLT = Date.now();
+L1285|   try {
+L1286|     SR++; const r = await env.ARENA.fetch("https://arena/api/follow", { headers: { accept: "application/json" } }), j = r.ok ? await r.json() : null, nowS = Date.now() / 1000;
+L1287|     if (j && Array.isArray(j.proven) && Array.isArray(j.open) && nowS - (+j.beat || 0) < 300) {
+L1288|       const vs = {}; for (const p of j.proven) if (p && C_COINS.includes(p.coin) && typeof p.id === "string") (vs[p.coin] = vs[p.coin] || []).push(p);
+L1289|       const by = {}; for (const c of Object.keys(vs)) { vs[c].sort((x, y) => (+y.tot || 0) - (+x.tot || 0)); by[c] = vs[c][0]; }   // 5.2.12.5: every 🔥 version that qualifies on a coin, best first
+L1290|       FOL = { by, vs, open: j.open, sold: Array.isArray(j.sold) ? j.sold : [], t: Date.now() };
+L1291|     } else FOL = null;
+L1292|   } catch (e) { FOL = null; }
+L1293| }
+L1294| const folOn = (c) => !!(FOL && FOL.by[c] && RCUR && RCUR.armed && (RCUR.tiers === "edge" || RCUR.tiers === "all") && RCUR.follow !== false);   // 5.2.24: Every call keeps the arena copies too
+L1295| // ===== Web Push (aes128gcm, RFC 8291 + VAPID RFC 8292) — verified against the spec's test vector =====
+L1296| const VAPID_PUBLIC = "BF2CXFfWs9f_A9YPM-p7pYZ9vDNXecvIj0l6rMsmyckHr4QFvH8tfFX-E8K2qLY3JISjObv94eTObldYjwEL18I";
+L1297| const _pTE = (x) => new TextEncoder().encode(x);
+L1298| const _pB64u = (b) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+L1299| const _pUnb64u = (x) => { const y = String(x).replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(y + "===".slice((y.length + 3) % 4)), (c) => c.charCodeAt(0)); };
+L1300| const _pCat = (...a) => { const t = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of a) { t.set(x, o); o += x.length; } return t; };
+L1301| async function _pHkdf(salt, ikm, info, len) { const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]); return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8)); }
+L1302| async function _pEncrypt(ua, auth, plaintext) {
+L1303|   const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+L1304|   const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+L1305|   const uaKey = await crypto.subtle.importKey("raw", ua, { name: "ECDH", namedCurve: "P-256" }, false, []);
+L1306|   const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, kp.privateKey, 256));
+L1307|   const ikm = await _pHkdf(auth, ecdh, _pCat(_pTE("WebPush: info"), new Uint8Array([0]), ua, asPub), 32);
+L1308|   const salt = crypto.getRandomValues(new Uint8Array(16));
+L1309|   const cek = await _pHkdf(salt, ikm, _pCat(_pTE("Content-Encoding: aes128gcm"), new Uint8Array([0])), 16);
+L1310|   const nonce = await _pHkdf(salt, ikm, _pCat(_pTE("Content-Encoding: nonce"), new Uint8Array([0])), 12);
+L1311|   const aes = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+L1312|   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, _pCat(_pTE(plaintext), new Uint8Array([2]))));
+L1313|   return _pCat(salt, new Uint8Array([0, 0, 0x10, 0]), new Uint8Array([asPub.length]), asPub, ct);
+L1314| }
+L1315| async function _pJwt(env, aud) {
+L1316|   const pk = await crypto.subtle.importKey("pkcs8", _pUnb64u(String(env.VAPID_PRIVATE || "")), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+L1317|   const h = _pB64u(_pTE(JSON.stringify({ typ: "JWT", alg: "ES256" }))), p = _pB64u(_pTE(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 43200, sub: "mailto:oshi@bot.app" })));
+L1318|   const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pk, _pTE(h + "." + p));
+L1319|   return h + "." + p + "." + _pB64u(sig);
+L1320| }
+L1321| async function pushSend(env, sub, obj) {
+L1322|   if (!sub || !sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return 400;
+L1323|   const body = await _pEncrypt(_pUnb64u(sub.keys.p256dh), _pUnb64u(sub.keys.auth), JSON.stringify(obj));
+L1324|   const jwt = await _pJwt(env, new URL(sub.endpoint).origin);
+L1325|   const r = await fetch(sub.endpoint, { method: "POST", headers: { "Authorization": "vapid t=" + jwt + ", k=" + VAPID_PUBLIC, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": "2419200" }, body });
+L1326|   return r.status;
+L1327| }
+L1328| async function pushDiag(env, obj) {
+L1329|   if (!env || !env.OSHI) return { sent: 0, why: "No KV store bound (OSHI)." };
+L1330|   if (!env.VAPID_PRIVATE) return { sent: 0, why: "VAPID_PRIVATE is not set on the RUNNING Worker. Add it as a Secret and then DEPLOY the Worker (a saved-but-not-deployed secret will not count)." };
+L1331|   let subs = []; try { subs = JSON.parse(await env.OSHI.get("pushsubs") || "[]"); } catch (e) {}
+L1332|   if (!subs.length) return { sent: 0, why: "No phone is subscribed. In the app (added to your iPhone Home Screen), tap Turn on phone alerts, allow notifications, then test." };
+L1333|   let sent = 0; const st = []; const keep = [];
+L1334|   for (const sub of subs) { let s0 = 0; try { s0 = await pushSend(env, sub, obj); } catch (e) { s0 = "err:" + String(e && e.message || e).slice(0, 40); } st.push(s0); if (s0 >= 200 && s0 < 300) sent++; if (s0 !== 404 && s0 !== 410) keep.push(sub); }
+L1335|   if (keep.length !== subs.length) { try { await env.OSHI.put("pushsubs", JSON.stringify(keep)); } catch (e) {} }
+L1336|   const badKey = st.some((x) => typeof x === "string" && /pkcs8|invalid|key|decode/i.test(x)); const why = sent > 0 ? null : (badKey ? "VAPID_PRIVATE is set but the Worker can't read it as a key. In Cloudflare, Rotate the secret and paste the key again with NO spaces or line breaks, then Deploy." : ("The push service rejected it (status " + st.join(", ") + "). Re-tap Turn on phone alerts to refresh the subscription, and keep the app on your Home Screen."));
+L1337|   return { sent, why, statuses: st };
+L1338| }
+L1339| async function pushAll(env, obj) {
+L1340|   if (!env || !env.OSHI || !env.VAPID_PRIVATE) return 0;
+L1341|   let subs = []; try { subs = JSON.parse(await env.OSHI.get("pushsubs") || "[]"); } catch (e) { }
+L1342|   if (!subs.length) return 0;
+L1343|   let sent = 0; const keep = [];
+L1344|   for (const sub of subs) { let st = 0; try { st = await pushSend(env, sub, obj); } catch (e) { st = 0; } if (st >= 200 && st < 300) sent++; if (st !== 404 && st !== 410) keep.push(sub); }
+L1345|   if (keep.length !== subs.length) { try { await env.OSHI.put("pushsubs", JSON.stringify(keep)); } catch (e) { } }
+L1346|   return sent;
+L1347| }
+L1348| 
+L1349| async function cronRun(env) {
+L1350|   if (!env || !env.OSHI) return { error: "no KV namespace bound as OSHI" };
+L1351|   SR = 0;
+L1352|   const d = await cLoad(env), B = {}; try { BADHRS = computeBadHrs(d); } catch (e) {}
+L1353|   let changed = await cSettle(d, Date.now() / 1000);
+L1354|   { const notes = cCoinCheck(d, Date.now() / 1000); if (notes.length) { changed = true; for (const m of notes) await rTell(env, m); } }
+L1355|   RCUR = null;
+L1356|   if (liveKeys(env)) {
+L1357|     RCUR = await rLoad(env);
+L1358|     const rc = await rRecon(env, RCUR, Date.now());
+L1359|     const rs = await rSettle(env, RCUR, Date.now());
+L1360|     if (rs.ch || rc) {
+L1361|       await rSave(env, RCUR);
+L1362|       const st = rStats(RCUR, Date.now());
+L1363|       { const tot = rr2(RCUR.L.reduce((a, x) => a + x.pnl, 0)); if ((RCUR.skimAt || 0) > 0 && tot >= RCUR.skimAt && (RCUR.skimTold || 0) < RCUR.skimAt) { RCUR.skimTold = RCUR.skimAt; await rSave(env, RCUR); await rTell(env, "🔒 Profit Lock · real money is up $" + tot.toFixed(2) + " — time to pull your profit out on Kalshi and keep it safe. The bot never bets it."); } }
+L1364|       let run = st.pnl - rs.msgs.filter((m) => m.kind === "done" && m.p.day === st.day).reduce((a, m) => a + m.pnl, 0);
+L1365|       for (const m of rs.msgs) {
+L1366|         if (m.kind === "done" && m.p.day === st.day) run += m.pnl;
+L1367|         if (m.kind === "buy") await rTell(env, "💵 REAL BUY confirmed · " + m.p.coin + " " + m.p.side + " · " + m.p.n + " at " + Math.round(m.p.px * 100) + "¢ = $" + m.p.cost.toFixed(2));
+L1368|         else await rTell(env, (m.win ? "✅ REAL WON · " : "❌ REAL LOST · ") + m.p.coin + " " + m.p.side + " " + (m.pnl >= 0 ? "+" : "-") + "$" + Math.abs(m.pnl).toFixed(2) + " (" + m.p.n + " at " + Math.round(m.p.px * 100) + "¢) · real today " + (run >= 0 ? "+" : "-") + "$" + Math.abs(run).toFixed(2));
+L1369|       }
+L1370|     }
+L1371|   }
+L1372|   if (RCUR) { await folLoad(env, true);
+L1373|     const fOn = FOL && (RCUR.tiers === "edge" || RCUR.tiers === "all") && RCUR.follow !== false ? Object.values(FOL.by).filter((p) => cArm(d).coins[p.coin] !== false && cArm(d).coins[p.coin] !== "test") : [], sig = fOn.map((p) => p.coin).sort().join(",");   // 5.2.12.5: one message when a coin starts or stops (versions come and go inside a coin quietly)
+L1374|     if (FOL && sig !== (RCUR.folSig || "")) { const was = RCUR.folSig || ""; RCUR.folSig = sig; if (sig && !RCUR.folFrom) RCUR.folFrom = Date.now();
+L1375|       const msg = sig ? (FOL_PAUSE ? "⏸ (copies PAUSED, paper only) " : "") + "🏟 Real money now FOLLOWS the arena on " + fOn.map((p) => { const k = (FOL.vs[p.coin] || [p]).length; return p.coin + " (" + k + " 🔥 version" + (k === 1 ? "" : "s") + "; best " + (p.how === "strong" ? "💪 " : "🏁 ") + p.name + ", " + p.w + "/" + p.n + " won, +$" + p.tot.toFixed(2) + " paper)"; }).join(", ") + ". Oshi's own calls keep trading too (one real bet per coin per round). 🏟 Arena wallet: $" + folWallet(RCUR).left.toFixed(2) + " of $" + folWallet(RCUR).bank + ", $" + (RCUR.per || 2) + " a bet. Your daily limits still apply." + (was && was.split(",").some((x) => !sig.split(",").includes(x)) ? " Stopped following on " + was.split(",").filter((x) => !sig.split(",").includes(x)).join(", ") + " (nothing 🏁 proven or 💪 strong there right now)." : "")
+L1376|         : "🏟 Real money stopped following the arena on " + (was.split(",").filter((x) => !sig.split(",").includes(x)).join(", ") || was) + " (no 🏁 proven or 💪 strong Best-edge version right now). Oshi's own Best-edge calls trade there again." + (sig ? " Still following: " + sig + "." : "");
+L1377|       rNote(RCUR, Date.now(), msg); await rSave(env, RCUR); if (RCUR.armed) await rTell(env, msg); } }
+L1378|   // three looks a minute (0 s, 20 s, 40 s). Prices that hardly change are only downloaded when a trade is possible,
+L1379|   // and the exchange basis is fetched once per coin per minute, so this stays under the free plan's 50 requests.
+L1380|   // v2.8.9-fast: look about every 6 s (was every 20 s) through the round so real money catches fills before Kalshi moves; stops early near the free-plan subrequest budget
+L1381|   const t0 = Date.now(), FAST_SPAN = 48000, FAST_STEP = 2000;   // 5.4.0: was 44 s / 6 s
+L1382|   for (let k = 0; ; k++) {
+L1383|     if (k) await sleep(Math.max(0, t0 + k * FAST_STEP - Date.now()));
+L1384|     if (RCUR && k) await folLoad(env);
+L1385|     if (await cPass(env, d, B)) changed = true;
+L1386|     if (SR > SR_MAX - 60 || Date.now() - t0 >= FAST_SPAN) break; // 5.2.8: only start a pass that has room to finish (and leave room for real orders)
+L1387|   }
+L1388|   d.beat = Date.now() / 1000; d.runs = (d.runs || 0) + 1;
+L1389|   try { d.stk = stkCalc(d); } catch (e) {}   // 5.1.7 streak records (saved with the next write)
+L1390|   if (changed || d.beat - (d.wrote || 0) >= 300) await cSave(env, d); else { CMEM = JSON.parse(JSON.stringify(d)); CMEMKV = env.OSHI; }
+L1391|   return { ok: true, changed, open: d.open.length, trades: d.trades.length, sub: SR };
+L1392| }
+L1393| 
+L1394| // ---- routes for the page ----
+L1395| const cOrigin = (req, url) => req.method === "POST" && req.headers.get("origin") === url.origin;
+L1396| async function dbHandler(env) {
+L1397|   if (!env || !env.OSHI) return json({ engine: "phone", why: "Cloud engine off: no KV namespace bound as OSHI." });
+L1398|   const d = await cLoad(env), now = Date.now() / 1000;
+L1399|   const base = { beat: d.beat, runs: d.runs, cfg: d.cfg, voided: d.voided, kb: d.kb || null };
+L1400|   if (!d.beat) return json({ engine: "phone", why: "Cloud engine hasn't run yet. Add the Cron Trigger (every minute).", ...base });
+L1401|   if (now - d.beat > 720) return json({ engine: "phone", why: "Cloud engine stopped (last ran " + Math.round((now - d.beat) / 60) + " min ago). Check the Cron Trigger.", ...base });
+L1402|   return json({ engine: "cloud", ...base, trades: d.trades, open: d.open, done: d.done, last: d.last, sent: d.sent });
+L1403| }
+L1404| async function cfgHandler(req, url, env) {
+L1405|   if (!cOrigin(req, url)) return json({ error: "forbidden" }, 403);
+L1406|   if (!env || !env.OSHI) return json({ error: "no KV" }, 503);
+L1407|   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+L1408|   const d = await cLoad(env), c = cArm(d);
+L1409|   if (typeof b.armed === "boolean") c.armed = b.armed;
+L1410|   if (b.eng === 0 || b.eng === 1) c.eng = b.eng;
+L1411|   if (typeof b.sell === "boolean") c.sell = b.sell;
+L1412|   if (typeof b.watch === "boolean") c.watch = b.watch;
+L1413|   if (typeof b.sniper === "boolean" || b.sniper === "lock") c.sniper = b.sniper;
+L1414|   if (typeof b.calmReal === "boolean") c.calmReal = b.calmReal;
+L1415|   if (b.coins && typeof b.coins === "object") for (const k of Object.keys(COINS_DEFAULT)) if ((typeof b.coins[k] === "boolean" || b.coins[k] === "test") && c.coins[k] !== b.coins[k]) { c.coins[k] = b.coins[k]; d.since = d.since && typeof d.since === "object" ? d.since : {}; d.since[k] = Date.now() / 1000; }
+L1416|   if (typeof b.alerts === "boolean") c.alerts = b.alerts;
+L1417|   if (typeof b.strict === "boolean") c.strict = b.strict;
+L1418|   if (typeof b.kcal === "boolean") c.kcal = b.kcal;
+L1419|   if (b.feed === "book" || b.feed === "summary") c.feed = b.feed;
+L1420|   d.cfg = c;
+L1421|   if (b.reset === true) Object.assign(d, { trades: [], open: [], done: {}, voided: 0 });
+L1422|   await cSave(env, d);
+L1423|   return json({ ok: true, cfg: d.cfg });
+L1424| }
+L1425| // the phone hands over trades it made while the cloud was off (one trade per coin per round is kept)
+L1426| async function importHandler(req, url, env) {
+L1427|   if (!cOrigin(req, url)) return json({ error: "forbidden" }, 403);
+L1428|   if (!env || !env.OSHI) return json({ error: "no KV" }, 503);
+L1429|   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+L1430|   const ok = (t) => t && PAIR[t.coin] && (t.side === "UP" || t.side === "DOWN") && /^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]+$/.test(String(t.ticker || "")) && [t.ask, t.n, t.p, t.edge, t.target, t.closeAt, t.ts].every((x) => Number.isFinite(+x));
+L1431|   const d = await cLoad(env), seen = new Set([...d.trades, ...d.open].map(cTid));
+L1432|   let added = 0;
+L1433|   for (const t of (Array.isArray(b.trades) ? b.trades : []).slice(-500)) if (ok(t) && typeof t.won === "boolean" && Number.isFinite(+t.pnl) && !seen.has(cTid(t))) { seen.add(cTid(t)); d.trades.push({ ...t, seen: 1 }); added++; }
+L1434|   for (const o of (Array.isArray(b.open) ? b.open : []).slice(-20)) if (ok(o) && +o.ask >= 40 && +o.ask <= 69 && !seen.has(cTid(o))) { seen.add(cTid(o)); d.open.push({ ...o, seen: 1 }); if (d.done[o.coin] !== o.ticker && o.closeAt > Date.now() / 1000) d.done[o.coin] = o.ticker; added++; }
+L1435|   if (added) { d.trades.sort((x, y) => (x.closeAt || x.ts) - (y.closeAt || y.ts)); await cSave(env, d); }
+L1436|   return json({ ok: true, added });
+L1437| }
+L1438| 
+L1439| export default {
+L1440|   async fetch(req, env, ctx) {
+L1441|     CTX = ctx || null;
+L1442|     try {
+L1443|       const url = new URL(req.url);
+L1444|       if (url.pathname === "/api/alert") return await alertHandler(req, url, env);
+L1445|       if (url.pathname === "/api/db") return await dbHandler(env);
+L1446|       if (url.pathname === "/api/real") return await realHandler(req, url, env);
+L1447|       if (url.pathname === "/api/push/key") return json({ key: VAPID_PUBLIC });
+L1448|       if (url.pathname === "/api/push/sub" && req.method === "POST") { const sub = await req.json().catch(() => null); if (!sub || !sub.endpoint) return json({ error: "bad subscription" }, 400); let subs = []; try { subs = JSON.parse(await env.OSHI.get("pushsubs") || "[]"); } catch (e) { } subs = subs.filter((x) => x.endpoint !== sub.endpoint); subs.push(sub); subs = subs.slice(-20); await env.OSHI.put("pushsubs", JSON.stringify(subs)); return json({ ok: true, count: subs.length }); }
+L1449|       if (url.pathname === "/api/push/test" && req.method === "POST") { const dr = await pushDiag(env, { title: "Oshi ✅", body: "Phone alerts are ON — NEW TRADE / WON / LOST will show up here.", tag: "oshi-test" }); return json(dr); }
+L1450|       if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(APP_MANIFEST), { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=3600" } });
+L1451|       if (url.pathname === "/sw.js") return new Response(APP_SW, { headers: { "content-type": "application/javascript", "cache-control": "no-store" } });
+L1452|       const ic = url.pathname.match(/^\/icon-(180|192|512)\.png$/);
+L1453|       if (ic) return new Response(Uint8Array.from(atob(APP_ICONS[ic[1]]), (ch) => ch.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
+L1454|       if (url.pathname === "/api/cfg") return await cfgHandler(req, url, env);
+L1455|       if (url.pathname === "/api/import") return await importHandler(req, url, env);
+L1456|       if (url.pathname === "/api/ver") return json({ v: BUILD });
+L1457|       if (url.pathname === "/api/streaks") { if (!env || !env.OSHI) return json({ error: "no KV" }, 503); const d = await cLoad(env); return json(stkCalc(d)); }   // 5.1.7
+L1458|       if (url.pathname === "/api/ticks") { // 4.0: last ~1000 Coinbase trades so 5s/15s candles open with history
+L1459|         const coin = (url.searchParams.get("coin") || "").toUpperCase();
+L1460|         if (!PAIR[coin]) return json({ error: "bad request" }, 400);
+L1461|         try { const r = await fetch(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/trades?limit=1000`, { headers: UA }); if (!r.ok) return json({ error: "coinbase " + r.status }, 502);
+L1462|           const raw = await r.json(); return new Response(JSON.stringify((Array.isArray(raw) ? raw : []).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size]).filter((x) => x[0] > 0 && x[1] > 0).reverse()), { headers: { "content-type": "application/json", "cache-control": "no-store" } }); }
+L1463|         catch (e) { return json({ error: "coinbase unreachable" }, 502); }
+L1464|       }
+L1465|       if (url.pathname === "/api/candles") { // 3.4: 5m / 15m / 1h candles for the Practice chart
+L1466|         const coin = (url.searchParams.get("coin") || "").toUpperCase(), g = +url.searchParams.get("g");
+L1467|         if (!PAIR[coin] || ![300, 900, 3600].includes(g)) return json({ error: "bad request" }, 400);
+L1468|         try { const r = await fetch(`https://api.exchange.coinbase.com/products/${PAIR[coin]}/candles?granularity=${g}`, { headers: UA }); if (!r.ok) return json({ error: "coinbase " + r.status }, 502);
+L1469|           const raw = await r.json(); return new Response(JSON.stringify(raw.slice(0, 300).reverse().map(([t, l, h, o, c, v]) => ({ t, o, h, l, c, v }))), { headers: { "content-type": "application/json", "cache-control": "public, max-age=20" } }); }
+L1470|         catch (e) { return json({ error: "coinbase unreachable" }, 502); }
+L1471|       }
+L1472|       if (url.pathname === "/api/result") {
+L1473|         const t = String(url.searchParams.get("ticker") || "");
+L1474|         if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]+$/.test(t)) return json({ error: "bad ticker" }, 400);
+L1475|         return json(await result(t));
+L1476|       }
+L1477|       if (url.pathname === "/api/q") {   // 3.8.7: price-only, from Kalshi's live order book (fast lane for the cockpit)
+L1478|         const coin = (url.searchParams.get("coin") || "BTC").toUpperCase();
+L1479|         if (!PAIR[coin]) return json({ error: "unknown coin" }, 400);
+L1480|         try { const kr = await kMarketsRes(coin), kj = kr.ok ? await kr.json() : { markets: [] }, m = (kj.markets || []).sort((a, b) => Date.parse(a.close_time) - Date.parse(b.close_time))[0];
+L1481|           if (!m) return json({ error: "no market" }, 404);
+L1482|           return json({ ticker: m.ticker, yes: ask(m, "yes"), no: ask(m, "no"), yb: bidOf(m, "yes"), nb: bidOf(m, "no"), closeAt: Date.parse(m.close_time) / 1000, t: Date.now() }); }
+L1483|         catch (e) { return json({ error: String(e) }, 502); }
+L1484|       }
+L1485|       if (url.pathname === "/api/state") {
+L1486|         const coin = (url.searchParams.get("coin") || "BTC").toUpperCase();
+L1487|         if (!PAIR[coin]) return json({ error: "unknown coin" }, 400);
+L1488|         try { return json(await state(coin)); }
+L1489|         catch (e) { return json({ error: String(e) }, 502); }
+L1490|       }
+L1491|       if (url.pathname === "/lib/lwc.js") return Response.redirect(LWC_CDN, 302);
+L1492|       return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" } });
+L1493|     } catch (e) {
+L1494|       return new Response("Oshi error: " + e, { status: 500 });
+L1495|     }
+L1496|   },
+L1497|   // 1.7: the Cron Trigger runs her every minute in the cloud
+L1498|   async scheduled(event, env, ctx) {
+L1499|     ctx.waitUntil(cronRun(env).catch((e) => console.log("oshi cron error", String(e))));
+L1500|   },
+L1501| };
+L1502| 
+L1503| // ===== 2.2.7: app files (manifest, service worker, icons) =====
+L1504| const APP_MANIFEST = { name: "Oshi", short_name: "Oshi", description: "Oshi · Kalshi 15-minute crypto calls", start_url: "/", scope: "/", display: "standalone", orientation: "portrait", background_color: "#061226", theme_color: "#061226",
+L1505|   icons: [{ src: "/icon-192.png?v=2", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "any maskable" }] };
+L1506| // network first for the page (always the newest Oshi), cache first for the chart library and fonts, never for live data
+L1507| const APP_SW = `const C="oshi-app-3";
+L1508| self.addEventListener("install",e=>self.skipWaiting());
+L1509| self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+L1510| self.addEventListener("fetch",e=>{const r=e.request,u=new URL(r.url);if(r.method!=="GET"||u.pathname.startsWith("/api/"))return;
+L1511|  const put=res=>{if(res&&(res.ok||res.type==="opaque")){const c=res.clone();caches.open(C).then(x=>x.put(r,c))}return res};
+L1512|  if(u.origin===self.location.origin&&(u.pathname==="/"||u.pathname==="/index.html")){e.respondWith(fetch(r).then(put).catch(()=>caches.match(r)));return}
+L1513|  if(/(^|\\.)unpkg\\.com$|fonts\\.(googleapis|gstatic)\\.com$/.test(u.hostname)||/^\\/icon-/.test(u.pathname)){e.respondWith(caches.match(r).then(m=>m||fetch(r).then(put)))}});
+L1514| self.addEventListener("push",function(e){var d={};try{d=e.data.json()}catch(x){d={title:"Oshi",body:e.data?e.data.text():""}}e.waitUntil(self.registration.showNotification(d.title||"Oshi",{body:d.body||"",icon:"/icon-192.png?v=2",badge:"/icon-192.png?v=2",tag:d.tag||"oshi",renotify:true,data:d}))});
+L1515| self.addEventListener("notificationclick",function(e){e.notification.close();var d=e.notification.data||{},u=d.url||"/",qa=d.qa;function show(u2){return clients.matchAll({type:"window",includeUncontrolled:true}).then(function(cs){for(var i=0;i<cs.length;i++){if("focus" in cs[i]){if(u2!=="/"){try{cs[i].postMessage({oshiGo:u2})}catch(x){}}return cs[i].focus()}}if(clients.openWindow)return clients.openWindow(u2)})}function note(t,b){return self.registration.showNotification(t,{body:b,icon:"/icon-192.png?v=2",badge:"/icon-192.png?v=2",tag:"oshi-res",renotify:true,data:{url:"/"}})}if(!qa){e.waitUntil(show(u));return}e.waitUntil(caches.open("oshi-tok").then(function(c){return c.match("/__tok")}).then(function(r){return r?r.text():null}).then(function(tok){if(!tok)return show(u);var buy=fetch("/api/real",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({},qa,{token:tok}))}).then(function(r){return r.json()}).then(function(j){var w=qa.cmd==="cashout"?"Cashed out ":"Tailed ";return note(j.error?"⚠️ Not done · "+qa.coin:"✅ "+w+qa.coin+(qa.side?" "+qa.side:""),String(j.error||j.msg||"").slice(0,180))}).catch(function(){return note("⚠️ Couldn’t reach Oshi","Nothing was sent. Open Oshi and tap again.")});return Promise.all([buy,show("/")])}))});`;
+L1516| const APP_ICONS = {}; /* REMOVED FOR REVIEW: app icon images */
+L1517| 
