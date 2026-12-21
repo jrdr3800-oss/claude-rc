@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0C0B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Oshi">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>Oshi</title>
+<style>
+:root{--bg:#0A0C0B;--s1:#121614;--s2:#1A1F1C;--line:#262C28;--t:#F2F5F3;--t2:#A7B0AA;--t3:#6B746E;--lime:#B8F24A;--em:#22C58B;--dn:#FF5C6C;--amb:#F5B84A;--demo:#9B8CFF}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--t);font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 84px)}
+.n{font-variant-numeric:tabular-nums}
+h1{font-size:34px;font-weight:700;letter-spacing:-.5px;margin:0;line-height:1.1}
+.top{display:flex;justify-content:space-between;align-items:center;min-height:44px;margin-bottom:12px;gap:8px}
+.card{background:var(--s1);border:.5px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lbl{font-size:11px;color:var(--t3);letter-spacing:.4px;text-transform:uppercase}
+.sub{font-size:13px;color:var(--t2)}
+.big{font-size:28px;font-weight:700;letter-spacing:-.5px}
+.h{font-size:22px;font-weight:700}
+.up{color:var(--lime)}.dn{color:var(--dn)}.amb{color:var(--amb)}.em{color:var(--em)}.mut{color:var(--t3)}
+.pill{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--s1);font-size:13px;font-weight:600;cursor:pointer;color:inherit;font-family:inherit;white-space:nowrap}
+.pill.em{color:var(--em)}.pill.amb{color:var(--amb)}.pill.dn{color:var(--dn)}
+.dot{width:8px;height:8px;border-radius:4px;background:currentColor}
+.bar{height:6px;border-radius:3px;background:#FF5C6C55;overflow:hidden;margin-top:6px}.bar i{display:block;height:6px;background:var(--lime)}
+.coin{cursor:pointer;transition:opacity .15s}.coin:active{opacity:.75}.coin.stale{opacity:.55}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--bg);border-top:.5px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+.tabs a{flex:1;text-align:center;color:var(--t3);text-decoration:none;font-size:11px;font-weight:600;padding:8px 0 6px}
+.tabs a b{display:block;font-size:20px;line-height:24px}
+.tabs a.on{color:var(--lime)}
+.seg{display:flex;background:var(--s1);border:.5px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
+.seg button{flex:1;height:36px;border:0;border-radius:10px;background:none;color:var(--t3);font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
+.seg button.on{background:var(--s2);color:var(--t)}
+.btn{display:block;width:100%;height:52px;border-radius:14px;border:1px solid var(--lime);background:var(--lime);color:var(--bg);font-size:17px;font-weight:700;font-family:inherit;cursor:pointer}
+.btn.ghost{background:none;border-color:var(--line);color:var(--t)}.btn.red{background:none;border-color:var(--line);color:var(--dn)}
+.btn:disabled{opacity:.4}
+input{width:100%;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--s2);color:var(--t);font-size:17px;padding:0 14px;font-family:inherit}
+input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.back{color:var(--lime);font-weight:600;background:none;border:0;font-size:17px;padding:0;min-height:44px;cursor:pointer;font-family:inherit}
+.demo{display:inline-block;background:var(--demo);color:var(--bg);font-size:11px;font-weight:800;letter-spacing:.6px;border-radius:999px;padding:4px 10px;margin-bottom:12px}
+.warn{border-color:#F5B84A66;color:var(--amb);font-size:13px}
+.g{display:grid;grid-template-columns:1fr 92px 92px;gap:4px;padding:6px 0;align-items:center}.g.small{opacity:.5}.g span:not(:first-child){text-align:right}
+svg text{font:600 11px -apple-system,system-ui,sans-serif}
+.empty{text-align:center;padding:12px 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main id="v"></main>
+<nav class="tabs" id="tabs">
+  <a href="#markets" data-t="markets"><b>◉</b>Markets</a>
+  <a href="#trades" data-t="trades"><b>≡</b>Trades</a>
+  <a href="#stats" data-t="stats"><b>▤</b>Stats</a>
+  <a href="#bot" data-t="bot"><b>⏻</b>Bot</a>
+</nav>
+<script>
+{
+// Oshi app page (6.1.1). Reads the bot through /api/v1 with a 30-day phone key. It cannot trade.
+const K = "oshi.app.tok", $ = (s) => document.querySelector(s), V = $("#v");
+const esc = (x) => String(x == null ? "" : x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ls = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: (k) => { try { localStorage.removeItem(k); } catch (e) {} } };
+const usd = (x, s) => (s && x > 0 ? "+" : x < 0 ? "−" : "") + "$" + Math.abs(x).toFixed(2);
+const px = (c, x) => "$" + Number(x).toLocaleString("en-US", { minimumFractionDigits: c === "XRP" ? 4 : 2, maximumFractionDigits: c === "XRP" ? 4 : 2 });
+const ct = (x) => (x == null ? "—" : Math.round(x) + "¢");
+const mmss = (s) => { const v = Math.max(0, Math.floor(s)); return Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0"); };
+const ago = (s) => (s < 60 ? Math.round(s) + "s ago" : s < 3600 ? Math.round(s / 60) + "m ago" : Math.round(s / 3600) + "h ago");
+const pct = (n, d) => (d ? Math.round((n / d) * 100) + "%" : "—");
+const when = (s) => { const d = new Date(s * 1000); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
+const upCh = (y, n) => (y == null && n == null ? null : y == null ? 100 - n : n == null ? y : Math.max(0, Math.min(100, (y + 100 - n) / 2)));
+
+// reuse the key the main Oshi page made when you entered your PIN there (same bot, same rules), unless it was already refused
+const tail = ls.get("oshi.tailtok"), tailOk = tail && tail.length >= 32 && ls.get("oshi.app.skip") !== tail;
+let tok = ls.get(K) || (tailOk ? tail : null), snap = null, lastOk = 0, fails = 0, retryAt = 0, skew = 0, err = null, timer = null, gen = 0;
+let tradesMode = "paper", trades = [], nextB = null, tBusy = false, tErr = null, stats = null, sErr = null, coinTf = 60, candles = null, cErr = null, cTimer = null, cCoin = null;
+
+class ApiErr extends Error { constructor(m, c, s) { super(m); this.code = c; this.status = s; } }
+async function api(path, body) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
+  let r; try { r = await fetch("/api/v1/" + path, { method: body ? "POST" : "GET", signal: ac.signal, headers: Object.assign({ accept: "application/json" }, body ? { "content-type": "application/json" } : {}, tok ? { "x-oshi-tok": tok } : {}), body: body ? JSON.stringify(body) : undefined }); }
+  catch (e) { throw new ApiErr(e.name === "AbortError" ? "The bot took too long to answer." : "Can't reach the bot. Check your connection.", "network", 0); }
+  finally { clearTimeout(to); }
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok || !j) throw new ApiErr((j && j.error) || "The bot answered with error " + r.status + ".", (j && j.code) || "http", r.status);
+  return j;
+}
+const link = () => { const a = Date.now() - lastOk; return !tok ? "unpaired" : fails === 0 && a < 6000 ? "live" : fails === 0 && a < 20000 ? "slow" : fails < 4 ? "reconnecting" : "offline"; };
+const LK = { live: ["Live", "em"], slow: ["Slow", "amb"], reconnecting: ["Reconnecting", "amb"], offline: ["Offline", "dn"], unpaired: ["Not paired", "amb"] };
+function pill() {
+  const l = link(), [t, c] = LK[l], r = retryAt > Date.now() ? " · retry " + Math.ceil((retryAt - Date.now()) / 1000) + "s" : "";
+  return `<button class="pill ${c}" id="retry" aria-label="Connection ${t}. Tap to retry."><span class="dot"></span><span class="n">${t}${l === "reconnecting" || l === "offline" ? r : l === "slow" ? " · " + ago((Date.now() - lastOk) / 1000) : ""}</span></button>`;
+}
+const top = (title, back) => (back ? `<button class="back" id="back">‹ ${back}</button>` : "") + `<div class="top"><h1>${esc(title)}</h1>${pill()}</div>` + (err && link() !== "live" ? `<div class="card warn">${esc(err)}</div>` : "");
+const nowS = () => (Date.now() + skew) / 1000;
+
+async function poll() {
+  const my = ++gen; clearTimeout(timer);
+  if (!tok) return;
+  const t0 = Date.now();
+  try {
+    const s = await api("snapshot"); if (my !== gen) return;
+    skew = s.serverTimeMs - (t0 + Date.now()) / 2; snap = s; lastOk = Date.now(); fails = 0; retryAt = 0; err = null;
+    timer = setTimeout(poll, 2000);
+  } catch (e) {
+    if (my !== gen) return;
+    if (e.code === "unpaired") { if (tok === tail) ls.set("oshi.app.skip", tail); tok = null; ls.del(K); snap = null; err = e.message; render(); return; }
+    err = e.message; fails++; const w = [1000, 2000, 4000, 8000, 15000, 30000][Math.min(5, fails - 1)]; retryAt = Date.now() + w; timer = setTimeout(poll, w);
+  }
+  render();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(timer); gen++; } else { fails = 0; poll(); } });
+
+function coinCard(c) {
+  const m = c.market, s = c.spot, left = m ? m.closeAt - nowS() : null, age = s ? Date.now() + skew - s.asOfMs : 1e9;
+  const stale = age > 60000, fresh = age < 5000, diff = s && m && m.target ? s.price - m.target : null, up = upCh(m && m.yes, m && m.no);
+  return `<div class="card coin${stale ? " stale" : ""}" role="button" tabindex="0" data-coin="${c.coin}" aria-label="${c.coin} details">
+    <div class="row"><span class="h">${c.coin}${c.on === false ? ' <span class="lbl amb">off</span>' : c.on === "test" ? ' <span class="lbl amb">test</span>' : ""}</span>
+      <span class="sub n ${left != null && left < 420 && left > 180 ? "up" : ""}">${left != null ? mmss(left) + " left" : "no market"}</span></div>
+    <div class="row" style="align-items:flex-end;margin:10px 0">
+      <div><div class="big n">${s ? px(c.coin, s.price) : "—"}</div><div class="lbl ${stale ? "dn" : fresh ? "em" : "amb"}">${s ? (stale ? "stale · " : "") + "Coinbase · " + ago(Math.max(0, age) / 1000) : esc(c.spotErr || "no price")}</div></div>
+      <div style="text-align:right"><div class="lbl">Target</div><div class="n">${m && m.target ? px(c.coin, m.target) : "—"}</div>${diff != null ? `<div class="sub n ${diff >= 0 ? "up" : "dn"}" style="font-weight:700">${diff >= 0 ? "▲ " : "▼ "}${px(c.coin, Math.abs(diff))}</div>` : ""}</div></div>
+    ${m ? odds(m.yes, m.no, up) : `<div class="sub amb">${esc(c.marketErr || "No Kalshi market open")}</div>`}
+    ${c.engine && c.engine.why ? `<div class="sub mut" style="margin-top:10px">Bot: ${esc(c.engine.why)}</div>` : ""}</div>`;
+}
+const odds = (y, n, up) => `<div class="row sub n"><b class="up">UP ${ct(y)}</b><span>${up == null ? "no prices" : Math.round(up) + "% up"}</span><b class="dn">DOWN ${ct(n)}</b></div><div class="bar"><i style="width:${up == null ? 50 : up}%;${up == null ? "background:var(--t3)" : ""}"></i></div>`;
+
+function vMarkets() {
+  const s = snap; let h = top("Markets");
+  if (!s) return h + `<div class="card sub empty">${esc(err || "Connecting to your bot…")}</div>`;
+  const eAge = s.engine.ageS != null ? s.engine.ageS + (Date.now() - lastOk) / 1000 : null;
+  h += `<div class="card row"><div><div class="lbl">Today (paper)</div><div class="h n ${s.today.pnl >= 0 ? "up" : "dn"}">${usd(s.today.pnl, 1)}</div><div class="sub n">${s.today.n} trades · ${pct(s.today.won, s.today.n)} won</div></div>
+    <div style="text-align:right"><div class="lbl">Real money</div><div class="h ${s.real.armed ? "amb" : "mut"}">${s.real.armed ? "ON" : "OFF"}</div><div class="sub">Engine ${link() === "live" ? s.engine.state : "unknown"}${eAge != null ? " · " + ago(eAge) : ""}</div></div></div>`;
+  if (s.open.length) h += `<div class="card" style="border-color:#B8F24A55"><div class="lbl">Open paper calls</div>${s.open.map((o) => `<div class="row" style="margin-top:8px"><b class="${o.side === "UP" ? "up" : "dn"}">${esc(o.coin)} ${esc(o.side)}</b><span class="sub n">${o.n} @ ${o.ask}¢ · ${mmss(o.closeAt - nowS())} left</span></div>`).join("")}</div>`;
+  return h + s.coins.map(coinCard).join("");
+}
+function chart(cd, target, live) {
+  const W = Math.max(200, V.clientWidth - 16), H = 180, pts = cd.slice(); if (live && pts.length) pts[pts.length - 1] = Object.assign({}, pts[pts.length - 1], { c: live });
+  if (pts.length < 2) return "";
+  let lo = Math.min(...pts.map((p) => p.c)), hi = Math.max(...pts.map((p) => p.c)); if (target) { lo = Math.min(lo, target); hi = Math.max(hi, target); }
+  const pad = (hi - lo) * 0.12 || hi * 0.001, a = lo - pad, b = hi + pad, X = (i) => (i / (pts.length - 1)) * (W - 2) + 1, Y = (v) => H - ((v - a) / (b - a)) * H;
+  const line = pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.c).toFixed(1)).join(" "), last = pts[pts.length - 1].c, col = (target ? last >= target : last >= pts[0].c) ? "#B8F24A" : "#FF5C6C";
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price chart"><defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".22"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${line} L ${X(pts.length - 1).toFixed(1)} ${H} L 1 ${H} Z" fill="url(#f)"/><path d="${line}" stroke="${col}" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    ${target ? `<line x1="0" x2="${W}" y1="${Y(target)}" y2="${Y(target)}" stroke="#A7B0AA" stroke-dasharray="4 5"/><text x="4" y="${Y(target) - 5}" fill="#A7B0AA">TARGET</text>` : ""}
+    <circle cx="${X(pts.length - 1)}" cy="${Y(last)}" r="4" fill="${col}"/></svg>`;
+}
+async function loadCandles(coin) {
+  clearTimeout(cTimer); if (cCoin !== coin) return;
+  try { const r = await api("candles?coin=" + coin + "&tf=" + coinTf); if (cCoin !== coin) return; candles = r.candles.slice(-120); cErr = null; } catch (e) { cErr = e.message; }
+  render(); cTimer = setTimeout(() => loadCandles(coin), coinTf === 60 ? 10000 : 30000);
+}
+function vCoin(coin) {
+  const x = snap && snap.coins.find((k) => k.coin === coin), m = x && x.market, left = m ? m.closeAt - nowS() : null; let h = top(coin, "Markets");
+  h += `<div class="card"><div class="row"><span class="big n" style="font-size:34px">${x && x.spot ? px(coin, x.spot.price) : "—"}</span><div style="text-align:right"><div class="lbl">Closes in</div><div class="h n ${left != null && left < 420 && left > 180 ? "up" : ""}">${left != null ? mmss(left) : "—"}</div></div></div>
+    <div class="sub">Target ${m && m.target ? px(coin, m.target) : "—"} · ${esc(m ? m.ticker : (x && x.marketErr) || "")}</div></div>`;
+  h += `<div class="card" style="padding:16px 8px">${candles ? chart(candles, coinTf <= 300 && m ? m.target : null, coinTf === 60 && x && x.spot ? x.spot.price : null) : `<div class="sub empty" style="height:180px;display:flex;align-items:center;justify-content:center">${esc(cErr || "Loading chart…")}</div>`}
+    <div class="seg" style="margin:12px 8px 0">${[[60, "1m"], [300, "5m"], [900, "15m"], [3600, "1h"]].map(([v, l]) => `<button data-tf="${v}" class="${coinTf === v ? "on" : ""}" role="tab" aria-selected="${coinTf === v}">${l}</button>`).join("")}</div></div>`;
+  if (m) h += `<div class="card">${odds(m.yes, m.no, upCh(m.yes, m.no))}<div class="row" style="margin-top:14px"><div><div class="lbl">Buy UP / sell UP</div><div class="n up">${ct(m.yes)} / ${ct(m.yb)}</div></div><div style="text-align:right"><div class="lbl">Buy DOWN / sell DOWN</div><div class="n dn">${ct(m.no)} / ${ct(m.nb)}</div></div></div>
+    <div class="lbl" style="margin-top:12px">Kalshi order book · ${Math.max(0, Math.round((Date.now() + skew - m.asOfMs) / 1000))}s ago</div></div>`;
+  return h + `<div class="card"><div class="lbl">What the bot is doing</div><div style="margin:6px 0">${esc((x && x.engine && x.engine.why) || "No word from the engine for this coin yet.")}</div><div class="sub">It only calls with 7:00 to 3:00 left, at 40–69¢, when it's sure enough and the price leaves a real edge after fees.</div></div>`;
+}
+async function loadTrades(more) {
+  tBusy = true; render();
+  try { const r = await api("trades?mode=" + tradesMode + "&limit=50" + (more && nextB ? "&before=" + nextB : "")); trades = more ? trades.concat(r.items) : r.items; nextB = r.nextBefore; tErr = null; }
+  catch (e) { tErr = e.message; } tBusy = false; render();
+}
+function vTrades() {
+  let h = top("Trades") + `<div class="seg"><button data-mode="paper" class="${tradesMode === "paper" ? "on" : ""}">Paper</button><button data-mode="real" class="${tradesMode === "real" ? "on" : ""}">Real money</button></div>`;
+  if (tErr) h += `<div class="card warn">${esc(tErr)}</div>`;
+  if (!trades.length) return h + `<div class="card sub empty">${tBusy ? "Loading…" : tradesMode === "real" ? "No real-money trades." : "No paper trades yet."}</div>`;
+  h += trades.map((t) => { const p = t.pnl == null, hf = t.hf || {}; return `<div class="card" style="padding:12px 16px"><div class="row"><b>${esc(t.coin)} <span class="${t.side === "DOWN" ? "dn" : "up"}">${esc(t.side || "")}</span></b><b class="n ${p ? "mut" : t.pnl >= 0 ? "up" : "dn"}">${p ? "open" : usd(t.pnl, 1)}</b></div>
+    <div class="row sub n"><span>${esc(t.n != null ? t.n : "?")} @ ${esc(t.ask != null ? t.ask : "?")}¢${t.tier ? " · " + esc(t.tier) : ""}${t.sold ? " · cashed out" : ""}</span><span>${t.closeAt || t.ts ? when(t.closeAt || t.ts) : ""}</span></div>
+    ${hf.f === 1 ? '<div class="lbl em">Entry price was still quoted</div>' : hf.f === 0 ? '<div class="lbl amb">Entry price had moved (real money likely misses)</div>' : ""}</div>`; }).join("");
+  return h + (nextB ? `<button class="btn ghost" id="more" ${tBusy ? "disabled" : ""}>${tBusy ? "Loading…" : "Load older"}</button>` : "");
+}
+async function loadStats() { try { stats = await api("stats"); sErr = null; } catch (e) { sErr = e.message; } render(); }
+const G = (name, g) => `<div class="g${g.n < 30 ? " small" : ""}"><span>${esc(name)}</span><span class="sub n">${g.n} · ${pct(g.won, g.n)}</span><b class="n ${g.pnl >= 0 ? "up" : "dn"}">${usd(g.pnl, 1)}</b></div>`;
+const block = (t, o) => (Object.keys(o).length ? `<div class="card"><div class="lbl">${t}</div><div class="g lbl" style="padding-bottom:0"><span></span><span>trades · won</span><span>P&amp;L</span></div>${Object.keys(o).map((k) => G(k, o[k])).join("")}</div>` : "");
+function vStats() {
+  let h = top("Stats"); if (sErr) h += `<div class="card warn">${esc(sErr)}</div>`;
+  const s = stats; if (!s) return h + `<div class="card sub empty">Loading…</div>`;
+  const o = s.honest;
+  h += `<div class="card"><div class="lbl">Paper, all time</div><div class="n ${s.all.pnl >= 0 ? "up" : "dn"}" style="font-size:34px;font-weight:700">${usd(s.all.pnl, 1)}</div><div class="sub n">${s.all.n} trades · ${pct(s.all.won, s.all.n)} won · today ${usd(s.today.pnl, 1)} (${s.today.n}) · 7 days ${usd(s.week.pnl, 1)} (${s.week.n})</div></div>`;
+  h += `<div class="card" style="border-color:#22C58B55"><div class="lbl">Could real money have got these?</div>${o.rawPaper.n ? G("Raw paper (checked)", o.rawPaper) + G("Quote-validated entry", o.quoteValidatedEntry) + G("Price had moved", o.quoteGone) : '<div style="margin-top:6px">No checked calls yet. This starts counting once the bot runs 6.0.2 or newer.</div>'}
+    <div class="sub" style="margin-top:6px">${esc(o.note)}</div>${o.unchecked ? `<div class="lbl" style="margin-top:4px">${o.unchecked} older trades weren't checked</div>` : ""}</div>`;
+  return h + block("By coin", s.byCoin) + block("By price paid", s.byBand) + block("By time left at entry", s.byLeft) + block("By how it settled", s.bySettle) + `<div class="lbl" style="text-align:center">Greyed rows have under 30 trades: too few to trust</div>`;
+}
+function vBot() {
+  const s = snap, e = s && s.engine, kv = (k, v, c) => `<div class="row" style="padding:6px 0"><span class="sub">${k}</span><span class="n ${c || ""}">${v}</span></div>`;
+  const eAge = e && e.ageS != null ? e.ageS + (Date.now() - lastOk) / 1000 : null;
+  return top("Bot") + `<div class="card"><div class="lbl">Engine</div>${kv("Status", e ? e.state.toUpperCase() : "—", !e ? "mut" : e.state === "running" ? "em" : e.state === "late" ? "amb" : "dn")}${kv("Last run", eAge != null ? ago(eAge) : "—")}${kv("Runs", e ? e.runs : "—")}${kv("Version", s ? esc(s.build) : "—")}${kv("Paper trading", e ? (e.paper ? "ON" : "OFF") : "—", e && e.paper ? "up" : "mut")}</div>
+    <div class="card"><div class="lbl">Real money</div>${kv("Switch", s ? (s.real.armed ? "ON" : "OFF") : "—", s && s.real.armed ? "amb" : "mut")}${kv("Auto cash-out", s ? (s.real.auto ? "ON" : "OFF") : "—")}${kv("All-time", s ? usd(s.real.pnl, 1) + " · " + s.real.n + " trades · " + pct(s.real.won, s.real.n) : "—", s ? (s.real.pnl >= 0 ? "up" : "dn") : "")}
+    ${s && s.real.pend ? '<div class="sub amb">An order is still being confirmed by Kalshi.</div>' : ""}<div class="sub" style="margin-top:8px">This page only reads the bot. Change settings on the main Oshi page. Real money stays off until the quote-validated numbers prove it.</div></div>
+    <div class="card"><div class="lbl">This phone</div><div class="sub" style="margin:6px 0 12px">Paired with a 30-day key. Your PIN isn't saved.</div><button class="btn red" id="unpair">Unpair this phone</button></div>
+    <a class="btn ghost" href="/" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Open the main Oshi page</a>`;
+}
+function vPair() {
+  return `<div style="padding-top:24px"><h1 class="up">Oshi</h1><p class="sub">Enter your bot's PIN once to connect this phone.</p>
+    <form class="card" id="pf" autocomplete="off"><label class="lbl" for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" placeholder="Your bot's PIN" style="margin:8px 0 12px" aria-label="PIN">
+    ${err ? `<div class="sub dn" style="margin-bottom:12px">${esc(err)}</div>` : ""}<button class="btn" id="pbtn" type="submit">Pair</button></form>
+    <div class="lbl">The PIN isn't saved. The phone keeps a 30-day key that can only read your bot. 5 wrong PINs lock pairing for 15 min.</div></div>`;
+}
+function route() { const h = (location.hash || "#markets").slice(1); return h; }
+let lastRoute = "", held = 0;
+addEventListener("pointerdown", () => { held = Date.now(); }, true);
+const busyTouch = () => Date.now() - held < 700;
+function render() {
+  if (tok && busyTouch()) { setTimeout(render, 720); return; }
+  const r = route(), y = scrollY, focusId = document.activeElement && document.activeElement.id;
+  $("#tabs").style.display = tok ? "" : "none";
+  if (!tok) { if (lastRoute !== "pair" || !$("#pf")) { V.innerHTML = vPair(); lastRoute = "pair"; } else { const e = $("#pf .dn"); if (err && !e) V.innerHTML = vPair(); } bindPair(); return; }
+  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", r === a.dataset.t || (r.startsWith("coin-") && a.dataset.t === "markets")));
+  V.innerHTML = r.startsWith("coin-") ? vCoin(r.slice(5).toUpperCase()) : r === "trades" ? vTrades() : r === "stats" ? vStats() : r === "bot" ? vBot() : vMarkets();
+  if (lastRoute === r) scrollTo(0, y); lastRoute = r;
+  if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus({ preventScroll: true });
+}
+function bindPair() {
+  const f = $("#pf"); if (!f || f.dataset.b) return; f.dataset.b = 1;
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault(); const pin = $("#pin").value.trim(), b = $("#pbtn"); if (pin.length < 6) { err = "The PIN has at least 6 digits."; V.innerHTML = vPair(); bindPair(); return; }
+    b.disabled = true; b.textContent = "Pairing…";
+    try { const r = await api("pair", { pin, name: "iPhone web" }); tok = r.token; ls.set(K, tok); err = null; fails = 0; location.hash = "#markets"; render(); poll(); }
+    catch (x) { err = x.message; V.innerHTML = vPair(); bindPair(); }
+  });
+}
+function onRoute() {
+  const r = route(); clearTimeout(cTimer);
+  if (r.startsWith("coin-")) { const c = r.slice(5).toUpperCase(); if (cCoin !== c) { candles = null; cErr = null; } cCoin = c; loadCandles(c); } else cCoin = null;
+  if (r === "trades" && tok) loadTrades(false);
+  if (r === "stats" && tok) loadStats();
+  render(); scrollTo(0, 0);
+}
+V.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-coin],[data-tf],[data-mode],#retry,#back,#more,#unpair"); if (!t) return;
+  if (t.dataset.coin) location.hash = "#coin-" + t.dataset.coin.toLowerCase();
+  else if (t.dataset.tf) { coinTf = +t.dataset.tf; candles = null; loadCandles(cCoin); }
+  else if (t.dataset.mode) { tradesMode = t.dataset.mode; trades = []; nextB = null; loadTrades(false); }
+  else if (t.id === "retry") { fails = 0; retryAt = 0; poll(); }
+  else if (t.id === "back") history.length > 1 ? history.back() : (location.hash = "#markets");
+  else if (t.id === "more") loadTrades(true);
+  else if (t.id === "unpair") { if (tok === tail) ls.set("oshi.app.skip", tail); tok = null; ls.del(K); snap = null; gen++; clearTimeout(timer); render(); }
+});
+V.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.coin) { e.preventDefault(); e.target.click(); } });
+addEventListener("hashchange", onRoute);
+setInterval(() => { if (tok && !document.hidden && !(document.activeElement && document.activeElement.tagName === "INPUT")) render(); }, 1000);
+onRoute(); poll();
+}
+</script>
+</body></html>

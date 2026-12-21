@@ -1,6 +1,7 @@
 // Contract tests for Oshi 6.1's API v1: node t610.mjs <worker.js> [db.json]
 // Uses a KV mock (seeded from a /api/db snapshot if given) and the real Kalshi + Coinbase public APIs.
 import fs from "fs";
+const BUILDX = (process.argv[2].match(/6\.1\.\d/) || ["6.1.0"])[0].replace(/^6\.1$/, "6.1.0");
 const s = fs.readFileSync(process.argv[2], "utf8");
 const TMP = new URL("./_t610_mod.mjs", import.meta.url); fs.writeFileSync(TMP, s);
 const W = (await import(TMP.href)).default; fs.unlinkSync(TMP);
@@ -13,7 +14,7 @@ const ctx = { waitUntil() {} };
 const call = async (path, o = {}) => { const r = await W.fetch(new Request("https://oshi.test" + path, o), env, ctx); let j = null; try { j = await r.json(); } catch {} return { r, j }; };
 const dbBefore = m.get("db");
 
-let x = await call("/api/v1/health"); ok(x.r.status === 200 && x.j.build === "6.1.0", "health answers without a key, build 6.1.0");
+let x = await call("/api/v1/health"); ok(x.r.status === 200 && x.j.build === BUILDX, "health answers without a key, build " + BUILDX);
 x = await call("/api/v1/snapshot", { method: "OPTIONS" }); ok(x.r.status === 204 && x.r.headers.get("access-control-allow-headers").includes("x-oshi-tok"), "CORS preflight allows x-oshi-tok");
 x = await call("/api/v1/snapshot"); ok(x.r.status === 401 && x.j.code === "unpaired", "snapshot without a key → 401 unpaired");
 x = await call("/api/v1/trades", { headers: { "x-oshi-tok": "f".repeat(48) } }); ok(x.r.status === 401, "a made-up key → 401");
