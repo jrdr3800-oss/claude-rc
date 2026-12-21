@@ -1,0 +1,126 @@
+window.__PRO53_CSS="/* ===== 5.3.0 \u00b7 Pro look: calmer colors, cleaner cards, tidy numbers (Settings \u2192 Pro look turns it off) ===== */\nhtml.pro{--bg:#06080c;--bg2:#0a0d12;--card:#0c1016;--line:#1b2230;--ink:#eef2f7;--mute:#8a94a6;--up:#22d39a;--dn:#ff5a76;--teal:#3fd6c6}\nhtml.pro body{background:radial-gradient(1000px 380px at 50% -200px,#13223d66,#0000 70%),#06080c!important;font-family:Inter,system-ui,-apple-system,\"Segoe UI\",sans-serif!important;font-feature-settings:\"tnum\" 1,\"cv11\" 1;letter-spacing:-.005em}\nhtml.pro .up{color:#22d39a!important;text-shadow:none!important}\nhtml.pro .dn{color:#ff5a76!important;text-shadow:none!important}\n/* cards */\nhtml.pro body .panel,html.pro body .card,html.pro body #score{background:#0c1016!important;border:1px solid #1b2230!important;border-radius:18px!important;box-shadow:0 1px 0 #ffffff08 inset,0 12px 32px -24px #000!important}\nhtml.pro body .panel{padding:16px!important;margin-top:12px!important}\nhtml.pro body .ph{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px!important}\nhtml.pro body .ph h2{font-size:15.5px!important;font-weight:700!important;letter-spacing:-.01em!important;color:#eef2f7!important;text-shadow:none!important}\nhtml.pro body .sect{font-size:11.5px!important;letter-spacing:.09em!important;color:#6b7588!important;font-weight:700!important}\nhtml.pro body .pill{background:#121823!important;border:1px solid #232c3c!important;color:#b8c2d1!important;font-weight:600!important;box-shadow:none!important}\nhtml.pro body .pill.r{background:#1e1016!important;border-color:#4b1f2b!important;color:#ff8da2!important}\n/* rows + tables */\nhtml.pro body .row{border-color:#161c27!important}\nhtml.pro body table th{font-size:11px!important;font-weight:650!important;letter-spacing:.06em!important;text-transform:uppercase;color:#6b7588!important;text-shadow:none!important}\nhtml.pro body table td{border-color:#151b25!important}\nhtml.pro #bars1 .row>div,html.pro #bars2 .row>div{width:100%;align-self:stretch}\nhtml.pro #bars1 .row>div:first-child,html.pro #bars2 .row>div:first-child{gap:10px}\nhtml.pro #bars1 .row i,html.pro #bars2 .row i{background:linear-gradient(90deg,#2bb3a3,#4f8dff)!important}\n/* big numbers */\nhtml.pro body .sc>div{background:#0a0e14!important;border:1px solid #19202c!important;border-radius:14px!important}\nhtml.pro body .n,html.pro body .sc-pnl{font-weight:750!important;letter-spacing:-.02em!important;text-shadow:none!important}\n/* buttons */\nhtml.pro body .btn{border-radius:12px!important;background:#121823!important;border:1px solid #232c3c!important;color:#e9eef5!important;box-shadow:none!important}\nhtml.pro body .seg{background:#080b10!important;border:1px solid #1b2230!important}\nhtml.pro body .seg button.on{background:#1a2230!important;color:#fff!important;box-shadow:inset 0 0 0 1px #2b3547!important}\n/* bottom bar */\nhtml.pro body nav>div{background:#0b0f15e6!important;-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid #1d2532!important;box-shadow:0 12px 40px -12px #000d!important}\nhtml.pro body nav button{color:#7f8a9c!important;font-weight:600!important;text-shadow:none!important}\nhtml.pro body nav button.on{color:#fff!important;background:#18202d!important;box-shadow:inset 0 0 0 1px #2a3446!important}\nhtml.pro body nav button.on i{filter:none!important}\n/* Honest check */\nhtml.pro .hc-tiles,.hc-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.hc-tiles>div{background:#0a0e14;border:1px solid #19202c;border-radius:14px;padding:10px 10px 9px;display:flex;flex-direction:column;gap:3px;min-width:0}\n.hc-tiles small{font-size:11px;color:var(--mute);font-weight:600}\n.hc-tiles b{font-size:19px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}\n.hc-say{font-size:13.5px;line-height:1.45;margin:10px 2px 0;color:#c9d1dd}\n.hc-note{font-size:12px;line-height:1.45;margin:8px 2px 0;color:var(--mute)}\n.hc-h{margin:16px 2px 6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7588}\n.hc-t{width:100%;border-collapse:collapse;font-size:13px}\n.hc-t th{text-align:left;padding:6px 4px;font-size:10.5px;color:#6b7588;font-weight:650;letter-spacing:.06em;text-transform:uppercase}\n.hc-t td{padding:8px 4px;border-top:1px solid #151b25;white-space:nowrap}\n.hc-t td.hc-rule{white-space:normal;line-height:1.3;font-size:12.5px}\n.hc-bar{width:28%}\n.hc-bar i{display:block;height:6px;border-radius:6px;background:#22d39a}\n.hc-bar i.dn{background:#ff5a76}\n/* Pro look switch in Settings */\n.pro-sw{display:flex;align-items:center;justify-content:space-between;gap:10px}\n.pro-sw button{border-radius:999px;padding:7px 14px;font-weight:700;border:1px solid #2a3446;background:#121823;color:#e9eef5}\n.pro-sw button.on{background:#123a31;border-color:#1f6b59;color:#7ef0cf}\n#honest p,#honest .hc-h{text-align:left!important}\n#honest p b{display:inline!important;font-size:inherit!important;margin:0!important}\n#honest .hc-tiles>div{text-align:left!important;align-items:flex-start}\n#honest .hc-tiles b{display:block!important}\n#honest .hc-t th:not(:first-child),#honest .hc-t td:not(:first-child){text-align:right}\n#honest .hc-t td.hc-bar{text-align:left;padding-left:12px}\n";
+// ===== 5.3.0 · Honest check card + Pro look (one layer on top; nothing else changes) =====
+(function () {
+  "use strict";
+  var $id = function (i) { return document.getElementById(i); };
+  var money = function (v) { return (v < 0 ? "-" : "+") + "$" + Math.abs(v).toFixed(2); };
+  var cl = function (v) { return v >= 0 ? "up" : "dn"; };
+  var feeOf = function (n, c) { var a = c / 100; return 0.07 * a * (1 - a) * n; };
+  var pct = function (a, b) { return b ? Math.round(a / b * 100) : 0; };
+
+  var proOn = function () { try { return localStorage.getItem("oshi.pro53") !== "0"; } catch (e) { return true; } };
+  function look() { document.documentElement.classList.toggle("pro", proOn()); }
+  look();
+  function sw() {
+    if ($id("proSw")) return; var v = $id("settings"); if (!v) return;
+    var p = document.createElement("div"); p.className = "panel"; p.id = "proSw";
+    p.innerHTML = '<div class="pro-sw"><div><b>✨ Pro look</b><div class="mute" style="font-size:12px;margin-top:2px">Calmer colors and cleaner cards (5.3)</div></div><button type="button"></button></div>';
+    var first = v.querySelector(".panel"); if (first) v.insertBefore(p, first); else v.appendChild(p);
+    var b = p.querySelector("button"), paint = function () { var on = proOn(); b.textContent = on ? "On" : "Off"; b.className = on ? "on" : ""; };
+    b.addEventListener("click", function () { try { localStorage.setItem("oshi.pro53", proOn() ? "0" : "1"); } catch (e) {} look(); paint(); }); paint();
+  }
+  function css() {
+    if ($id("pro53")) { document.head.appendChild($id("pro53")); return; }
+    var st = document.createElement("style"); st.id = "pro53"; st.textContent = window.__PRO53_CSS || ""; document.head.appendChild(st);
+  }
+
+  function mount() {
+    if ($id("honest")) return true;
+    var sn = $id("snote"); if (!sn) return false;
+    var pan = sn.closest(".panel"); if (!pan) return false;
+    var p = document.createElement("div"); p.className = "panel hc"; p.id = "honest";
+    p.innerHTML = '<div class="ph"><h2>🧪 Honest check</h2><span class="pill">new</span></div><div id="hcBody"><p class="mute">Loading her record…</p></div>';
+    pan.parentNode.insertBefore(p, pan.nextSibling);
+    return true;
+  }
+
+  // what a cut-loss rule would have done, on trades where 5.3 saw the price at that moment
+  var RULES = [
+    { k: "b3", s: 180, thr: 35, lab: "Sell if it's 35¢ or less with 3 min left" },
+    { k: "b2", s: 120, thr: 25, lab: "Sell if it's 25¢ or less with 2 min left" },
+    { k: "b1", s: 60, thr: 15, lab: "Sell if it's 15¢ or less with 1 min left" }
+  ];
+  function ruleTest(T, r) {
+    var hit = 0, back = 0, diff = 0;
+    for (var i = 0; i < T.length; i++) {
+      var t = T[i], b = t[r.k];
+      if (b == null || b > r.thr) continue;
+      if (t.graded === "sold" && t.sell && t.sell.left > r.s) continue; // she had already cashed out
+      var alt = t.n * (b - t.ask) / 100 - feeOf(t.n, t.ask) - feeOf(t.n, Math.max(1, b));
+      hit++; if (t.pnl > 0 || t.heldWon) back++; diff += alt - t.pnl;
+    }
+    return { hit: hit, back: back, diff: diff };
+  }
+
+  var lastSig = "";
+  function render() {
+    if (typeof DB === "undefined" || !DB || !Array.isArray(DB.trades)) return;
+    if (!mount()) return;
+    var T = DB.trades.filter(function (x) { return x && !x.test && typeof x.pnl === "number"; });
+    var sig = T.length + "|" + (T.length ? T[T.length - 1].ts : 0);
+    if (sig === lastSig) return; lastSig = sig;
+    var body = $id("hcBody");
+    if (T.length < 10) { body.innerHTML = '<p class="mute">Needs 10 graded trades first (' + T.length + ' so far).</p>'; return; }
+
+    var W = T.filter(function (x) { return x.pnl > 0; }), L = T.filter(function (x) { return x.pnl <= 0; });
+    var sum = function (a, f) { var s = 0; for (var i = 0; i < a.length; i++) s += f ? f(a[i]) : a[i].pnl; return s; };
+    var aw = W.length ? sum(W) / W.length : 0, al = L.length ? -sum(L) / L.length : 0;
+    var be = aw + al > 0 ? al / (aw + al) * 100 : 0, wr = T.length ? W.length / T.length * 100 : 0, cush = wr - be;
+    var h = "";
+
+    // 1. wins vs losses
+    h += '<div class="hc-tiles"><div><small>Avg win</small><b class="up">' + money(aw) + '</b></div><div><small>Avg loss</small><b class="dn">' + money(-al) +
+      '</b></div><div><small>Needs to win</small><b>' + Math.round(be) + '%</b><small>she wins ' + Math.round(wr) + '%</small></div></div>';
+    h += '<p class="hc-say">' + (cush >= 0
+      ? 'One loss costs about <b>' + (aw > 0 ? (al / aw).toFixed(1) : "–") + ' wins</b>. She wins ' + Math.round(wr) + '% and needs ' + Math.round(be) + '%, so she has a <b class="up">' + Math.round(cush) + '-point cushion</b>.'
+      : 'One loss costs about <b>' + (aw > 0 ? (al / aw).toFixed(1) : "–") + ' wins</b>. She wins ' + Math.round(wr) + '% but needs ' + Math.round(be) + '%: <b class="dn">losing money</b>.') + '</p>';
+
+    // 2. by buy price
+    var bands = [[40, 49], [50, 59], [60, 69], [70, 74]], rows = "";
+    var best = -1e9;
+    var bandRows = bands.map(function (b) { var s = T.filter(function (x) { return x.ask >= b[0] && x.ask <= b[1]; }); var per = s.length ? sum(s) / s.length : 0; if (s.length >= 10) best = Math.max(best, per); return { b: b, s: s, per: per }; });
+    bandRows.forEach(function (r) {
+      var n = r.s.length; if (!n) return;
+      rows += '<tr><td>' + r.b[0] + '–' + r.b[1] + '¢</td><td>' + n + '</td><td>' + pct(r.s.filter(function (x) { return x.pnl > 0; }).length, n) + '%</td><td class="' + cl(r.per) + '">' + money(r.per) + '</td><td class="hc-bar"><i style="width:' + Math.max(4, Math.min(100, Math.abs(r.per) / Math.max(0.01, Math.abs(best)) * 100)) + '%" class="' + cl(r.per) + '"></i></td></tr>';
+    });
+    h += '<div class="hc-h">By buy price</div><table class="hc-t"><thead><tr><th>Paid</th><th>Trades</th><th>Won</th><th>Per trade</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    h += '<p class="hc-note">Cheaper buys pay more when they win and cost less when they lose.</p>';
+
+    // 3. cash out vs hold
+    var S = T.filter(function (x) { return x.graded === "sold" && typeof x.heldPnl === "number"; });
+    if (S.length >= 10) {
+      var got = sum(S), held = sum(S, function (x) { return x.heldPnl; });
+      h += '<div class="hc-h">Cash-outs vs holding to the end</div><p class="hc-say">On ' + S.length + ' cash-outs she made <b class="' + cl(got) + '">' + money(got) + '</b>. Holding them to the end would have made <b class="' + cl(held) + '">' + money(held) + '</b>. ' +
+        (got >= held ? 'Cashing out is <b class="up">worth ' + money(got - held) + '</b>, so it stays on.' : 'Holding would have made <b class="dn">' + money(held - got) + ' more</b>.') + '</p>';
+    }
+
+    // 4. live price check
+    var K = T.filter(function (x) { return typeof x.bk === "number"; });
+    if (K.length) {
+      var gap = sum(K, function (x) { return x.bk - x.ask; }) / K.length;
+      var live = sum(K, function (x) { return x.pnl - x.n * (x.bk - x.ask) / 100 - (feeOf(x.n, x.bk) - feeOf(x.n, x.ask)); }), pap = sum(K);
+      h += '<div class="hc-h">Paper price vs real price</div><p class="hc-say">' + (Math.abs(gap) < 0.5 && Math.abs(live - pap) < 0.01
+        ? 'She trades on the live order book, so her ' + K.length + ' recent paper trades used real prices: <b class="' + cl(pap) + '">' + money(pap) + '</b>.'
+        : 'On ' + K.length + ' calls the real price was <b>' + (gap >= 0 ? gap.toFixed(1) + '¢ higher' : (-gap).toFixed(1) + '¢ lower') + '</b> than her paper price. Paper says <b class="' + cl(pap) + '">' + money(pap) + '</b>; at real prices it would be about <b class="' + cl(live) + '">' + money(live) + '</b>.') + '</p>';
+    } else {
+      h += '<div class="hc-h">Paper price vs real price</div><p class="hc-note">Starting now, every call also saves the real order-book price, so this shows what real money would have paid.</p>';
+    }
+
+    // 5. cut-loss test
+    var C = T.filter(function (x) { return x.b1 != null || x.b2 != null || x.b3 != null; });
+    h += '<div class="hc-h">Cut-loss test</div>';
+    if (C.length < 20) {
+      h += '<p class="hc-note">Collecting: ' + C.length + ' of 20 trades tracked. Each trade now saves its price at 3, 2 and 1 min left, so these rules can be tested on her real record. Paper and real money don\'t change.</p>';
+    } else {
+      h += '<table class="hc-t"><thead><tr><th>Rule</th><th>Cut</th><th>Came back</th><th>Result</th></tr></thead><tbody>' + RULES.map(function (r) { var z = ruleTest(C, r); return '<tr><td class="hc-rule">' + r.lab + '</td><td>' + z.hit + '</td><td>' + z.back + '</td><td class="' + cl(z.diff) + '">' + (z.hit ? money(z.diff) : '–') + '</td></tr>'; }).join("") + '</tbody></table>';
+      h += '<p class="hc-note">Tested on ' + C.length + ' tracked trades. Green means the rule would have made more money than what she did.</p>';
+    }
+    body.innerHTML = h;
+  }
+
+  function tick() { try { css(); look(); sw(); render(); } catch (e) { if (window.console) console.warn("pro53", e); } }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tick); else tick();
+  addEventListener("load", function () { tick(); setTimeout(tick, 1500); });
+  setInterval(function () { if (!document.hidden) { try { render(); } catch (e) {} } }, 3000);
+})();
+

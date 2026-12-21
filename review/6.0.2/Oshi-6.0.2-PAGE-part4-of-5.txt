@@ -1,0 +1,530 @@
+.gl-up label{background:linear-gradient(160deg,rgba(139,61,255,.7),rgba(75,59,255,.4));box-shadow:0 0 14px rgba(139,61,255,.6)}
+`;
+const st=document.createElement("style");st.id="glowCss";st.textContent=css;document.head.appendChild(st);
+// ---------- data ----------
+const M$=v=>(v<0?"-$":"+$")+Math.abs(v).toFixed(2);
+let MODE=LS("oshi.glMode")||"",TAB=LS("oshi.glTab")||"ov",RNG=LS("oshi.glRng")||"ALL",HF="all";
+function trades(){if(MODE==="live"){const L=(typeof RV!=="undefined"&&RV&&RV.L)||[];return L.map(x=>({t:x.t,coin:x.coin,side:x.side,ask:Math.round((x.px||0)*100),cost:x.cost||0,pnl:x.pnl||0,won:(x.pnl||0)>0}))}
+ const T=((typeof DB!=="undefined"&&DB&&DB.trades)||[]).filter(t=>t&&t.pnl!=null&&!t.test);return T.map(t=>({t:(t.ts||t.closeAt||0)*1000,coin:t.coin,side:t.side,ask:t.ask,cost:(t.n||0)*(t.ask||0)/100,pnl:t.pnl,won:!!t.won}))}
+const RINGH=(f,col,txt,sub,sz)=>'<div style="position:relative;width:'+sz+'px;height:'+sz+'px;flex:none"><svg viewBox="0 0 100 100" style="position:absolute;inset:0"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(139,61,255,.22)" stroke-width="9"/><circle cx="50" cy="50" r="42" fill="none" stroke="'+col+'" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+(Math.max(0,Math.min(1,f))*264).toFixed(1)+' 264" transform="rotate(-90 50 50)" style="filter:drop-shadow(0 0 6px '+col+')"/></svg><div style="position:absolute;inset:0;display:grid;place-content:center;text-align:center;font:900 17px Orbitron,sans-serif;line-height:1.05">'+txt+'<small style="display:block;font:900 8px Inter,sans-serif;color:#a8acd6;letter-spacing:.1em">'+sub+'</small></div></div>';
+const segB=(cur,list,attr)=>list.map(([v,l])=>'<button data-'+attr+'="'+v+'" class="'+(cur===v?"on":"")+'">'+l+'</button>').join("");
+const mk=(id,cls)=>{const e=document.createElement("div");e.className="card gl "+(cls||"");e.id=id;return e};
+const last={};const put=(el,h)=>{if(el&&last[el.id]!==h){last[el.id]=h;el.innerHTML=h}};
+// ---------- nav labels ----------
+try{const set=(v,ic,l)=>{const b=document.querySelector('nav button[data-v="'+v+'"]');if(b)b.innerHTML="<i>"+ic+"</i>"+l};set("results","📊","Stats");set("brain","👁️","Oshi")}catch(e){}
+// ---------- TRADE: banner + duo ----------
+const deck=document.querySelector("#trade .deck"),hero=$("hero");
+let ban=null,duo=null;
+if(deck){
+ ban=document.createElement("div");ban.className="gl gl-ban";ban.id="glBan";
+ ban.innerHTML='<div class="rays"></div><div class="bloom"></div><div class="art" id="glArt"></div>'+FIG()+'<div class="floor"></div><div class="gl-jp">オシ・トレーダー</div>'+
+  '<span class="gl-live" id="glLive"><i></i>LIVE · KALSHI</span><div class="gl-top"><button id="glSnd" title="Sound">🔈</button><button id="glSet" title="Settings">⚙️</button></div>'+
+  '<div class="gl-logo"><b>OSHI</b><span>TRADER</span></div><div class="gl-today" id="glToday"></div>';
+ deck.insertBefore(ban,deck.firstChild);
+ $("glSnd").onclick=()=>{const v=$("vbtn");if(v)v.click()};$("glSet").onclick=()=>{if(typeof go==="function")go("settings")};
+ duo=mk("glDuo");if(hero&&hero.nextSibling)deck.insertBefore(duo,hero.nextSibling);else deck.appendChild(duo);
+ duo.addEventListener("click",e=>{const b=e.target.closest("button[data-a]");if(!b)return;const a=b.dataset.a;
+  if(a==="wait")return;if(a==="cash"){const cn=typeof coin!=="undefined"?coin:"",tok=LS("oshi.tailtok");
+   const fallback=()=>{const x=document.querySelector('#coBox button[data-co="'+cn+'"]');if(x)x.click();else if(typeof toast==="function")toast("Unlock real money once (Settings) — then CASH OUT works in one tap")};
+   if(!tok){fallback();return}
+   window.__sell=Date.now();b.textContent="⏳ SELLING ON KALSHI…";b.dataset.a="wait";
+   fetch("/api/real",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({cmd:"cashout",coin:cn,token:tok})}).then(r=>r.json()).then(j=>{window.__sell=0;
+     if(j.error==="Wrong PIN."){try{localStorage.removeItem("oshi.tailtok")}catch(e){}fallback();return}
+     if(j.view){try{RV=j.view}catch(e){}try{if(typeof rshow==="function")rshow()}catch(e){}}
+     if(typeof toast==="function")toast(j.error?"⚠ "+j.error:j.msg);draw(true)})
+   .catch(()=>{window.__sell=0;if(typeof toast==="function")toast("⚠ Couldn't reach the bot — check your connection and tap again");draw(true)});return}
+  if(a==="go"){const t=$("tlCall");if(t&&t.style.display!=="none"&&!t.disabled)t.click();else{const tc=$("tailCard");if(tc)scrollTo({top:tc.getBoundingClientRect().top+scrollY-12,behavior:"smooth"})}return}
+  const t=$(a==="up"?"tlUp":"tlDn");if(t&&!t.disabled)t.click();else if(typeof toast==="function")toast(typeof RV!=="undefined"&&RV&&!RV.armed?"Turn real money ON in Settings to trade":"You already have a "+(typeof coin!=="undefined"?coin:"")+" trade this round")});
+}
+function applyArt(){if(!ban)return;const u=LS("oshi.banner");const a=$("glArt");if(u){a.style.backgroundImage='url("'+u+'")';ban.classList.add("img")}else{a.style.backgroundImage="";ban.classList.remove("img")}}
+applyArt();
+// ---------- STATS ----------
+const res=$("results"),stats=res?mk("glStats"):null;
+if(stats){const s1=res.querySelector(".sect");(s1&&s1.after)?s1.after(stats):res.prepend(stats);
+ stats.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.t){TAB=b.dataset.t;LS("oshi.glTab",TAB)}if(b.dataset.m){MODE=b.dataset.m;LS("oshi.glMode",MODE)}if(b.dataset.r){RNG=b.dataset.r;LS("oshi.glRng",RNG)}if(b.dataset.f)HF=b.dataset.f;draw(true)})}
+// ---------- LEARN ----------
+const GUIDES=[["📘","15-Min Kalshi Guide","How a round works",["Each round is 15 minutes. The TARGET is Kalshi's index average for the minute before the round started.","UP wins if the average of the <b>last 60 seconds</b> ends at or above the target; otherwise DOWN wins.","A price like 62¢ means the crowd gives that side about 62%. Each contract pays $1 if you're right.","Oshi buys only when her odds beat Kalshi's price by enough to cover the fee."]],
+ ["📈","Chart Reading","Read the chart fast",["Price vs the TARGET line = who is winning the round right now.","1-min candles show the short-term push. A long upper wick = buyers got rejected; a long lower wick = sellers got rejected.","First 5 one-minute candles: 4–5 of one color is a strong lean (76% in a 1,600-round test) — but Kalshi's price usually already knows it.","RESIST / SUPPORT zones are where price turned before. Use 15m and 1h for the bigger picture."]],
+ ["🎯","Entry Strategies","Find the best entries",["Let the first ~4–5 minutes play out, then check the 🧭 Trade guide.","Best tail: Oshi calls a side, price is on that side of the target, and her side still costs 40–74¢.","Tail early — a call at 58¢ that is now 85¢ is a different, worse bet.","A small pullback on the 1-min chart gives a cheaper price; don't chase a candle that just spiked."]],
+ ["🛡️","Risk Management","Protect your bankroll",["Keep $ per trade small ($3–5) and a daily loss limit around $10.","There are no stop-losses on Kalshi — what you pay is the most you can lose, so size is your stop.","Longshots under 40¢ and pricey buys over 74¢ are allowed on your taps, but they lose more often or pay less.","After 3–4 losses in a row, stop for the day."]],
+ ["⚡","Advanced Tips","Next level",["The last minute is an average — a spike in the final 10 seconds counts for only about 1/6.","Kalshi settles on CF Benchmarks' index, not Coinbase — Oshi learns the gap every round.","Price hugging the target with under 2 minutes left is a coin flip — the final-minute meter shows who is really ahead.","Judge Oshi by real-money results, not early cash-out wins."]]];
+const prac=$("practice");
+if(prac){const g=mk("glLearn");g.innerHTML='<div class="gl-hd" style="margin-bottom:10px">'+AV()+'<div><div class="gl-tt">Learn</div><div class="gl-sub">LEARN · IMPROVE · DOMINATE</div></div></div>'+GUIDES.map(([ic,t,s,b],k)=>'<div class="gl-learn" data-k="'+k+'"><div class="ic">'+ic+'</div><div><b>'+t+'</b><div class="s">'+s+'</div></div><div class="go">›</div></div><div class="gl-lb"><ul>'+b.map(x=>"<li>"+x+"</li>").join("")+'</ul></div>').join("");
+ const s1=prac.querySelector(".sect");(s1&&s1.after)?s1.after(g):prac.prepend(g);g.addEventListener("click",e=>{const r=e.target.closest(".gl-learn");if(r)r.classList.toggle("open")})}
+// ---------- OSHI BRAIN ----------
+const br=$("brain"),brain=br?mk("glBrain"):null;
+if(brain){const s1=br.querySelector(".sect");(s1&&s1.after)?s1.after(brain):br.prepend(brain);brain.innerHTML='<div class="gl-hd">'+AV()+'<div><div class="gl-tt">Oshi Brain</div><div class="gl-sub" id="glBsub">LIVE ANALYSIS</div><div class="mute" style="font-size:12px;margin-top:3px" id="glBwhy"></div></div></div><div id="glBbody"></div>'}
+// ---------- SETTINGS: profile + banner art ----------
+const se=$("settings"),prof=se?mk("glProf"):null;
+if(prof){const s1=se.querySelector(".sect");(s1&&s1.after)?s1.after(prof):se.prepend(prof);
+ prof.innerHTML='<div class="gl-hd">'+AV()+'<div><div class="gl-tt" style="font-size:18px">Oshi Trader v'+(window.OSHI_BUILD||"")+'</div><div class="gl-sub">CUSTOMIZE · OPTIMIZE · CONTROL</div><span class="gl-pl" id="glMode">📄 Paper</span></div></div>'+
+  '<div style="margin-top:12px;font:900 14px Inter;color:#fff">🖼️ Banner art</div><div class="mute" style="font-size:12px;margin-top:2px">Put your own picture on the Trade screen. It is saved on this phone only.</div>'+
+  '<div class="gl-up"><label>📷 Choose image<input type="file" accept="image/*" id="glFile" style="display:none"></label><button id="glClr">↺ Default art</button></div>';
+ $("glFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const img=new Image(),url=URL.createObjectURL(f);img.onload=()=>{try{const W=Math.min(900,img.width),H=Math.round(img.height*W/img.width),cv=document.createElement("canvas");cv.width=W;cv.height=H;cv.getContext("2d").drawImage(img,0,0,W,H);
+   let d=cv.toDataURL("image/jpeg",.85);if(d.length>1.8e6)d=cv.toDataURL("image/jpeg",.65);LS("oshi.banner",d);if(LS("oshi.banner")!==d){if(typeof toast==="function")toast("That image is too big for this phone's storage — try a smaller one");return}applyArt();if(typeof toast==="function")toast("🖼️ Banner art set")}catch(x){if(typeof toast==="function")toast("Couldn't use that image")}URL.revokeObjectURL(url)};img.src=url};
+ $("glClr").onclick=()=>{try{localStorage.removeItem("oshi.banner")}catch(e){}applyArt();if(typeof toast==="function")toast("Default art back")}}
+// ---------- drawing ----------
+function read(c){const q=(typeof P!=="undefined"&&P[c])||{},now=Date.now()/1000,left=(q.closeAt||0)-now,price=typeof px==="function"&&q.price?px(c):q.price;let pu=null;
+ try{if(typeof model==="function"&&q.target!=null&&price)pu=model(c,Math.max(1,left))}catch(e){}
+ const L=(typeof CLOUD!=="undefined"&&CLOUD.on&&CLOUD.last)?CLOUD.last[c]:null;if(pu==null&&L&&L.ps!=null&&L.side)pu=L.side==="UP"?L.ps:1-L.ps;
+ const call=((typeof DB!=="undefined"&&DB&&DB.open)||[]).find(o=>o&&o.coin===c&&!o.test&&o.closeAt>now)||null;return{q,left,price,pu,L,call}}
+function chartSVG(T){const now=Date.now(),span={"1D":864e5,"1W":6048e5,"1M":2592e6,ALL:1e15}[RNG],S=T.filter(x=>x.t>=now-span);if(S.length<2)return'<p class="mute" style="font-size:12px">Not enough trades in this range yet.</p>';
+ let cum=0;const pts=S.map(x=>cum+=x.pnl),mn=Math.min(0,...pts),mx=Math.max(0,...pts),W=340,H=140,y=v=>H-8-(v-mn)/((mx-mn)||1)*(H-16),xs=i=>i/(pts.length-1)*W,id=uid();
+ const d=pts.map((v,i)=>(i?"L":"M")+xs(i).toFixed(1)+" "+y(v).toFixed(1)).join(" "),col=cum>=0?"#8ea2ff":"#ff2a4d";
+ return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none"><defs><linearGradient id="'+id+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+col+'" stop-opacity=".45"/><stop offset="1" stop-color="'+col+'" stop-opacity="0"/></linearGradient></defs><line x1="0" x2="'+W+'" y1="'+y(0)+'" y2="'+y(0)+'" stroke="rgba(200,190,255,.25)" stroke-dasharray="4 4"/><path d="'+d+" L"+W+" "+H+" L0 "+H+'Z" fill="url(#'+id+')"/><path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="2.4" style="filter:drop-shadow(0 0 5px '+col+')"/><circle cx="'+xs(pts.length-1)+'" cy="'+y(cum)+'" r="4" fill="#fff"/></svg>'}
+let statSig="";const SM={};const smooth=(c,v)=>{if(v==null)return null;SM[c]=SM[c]==null?v:SM[c]*0.85+v*0.15;return SM[c]};
+function draw(force){if(!document.body.classList.contains("glow"))return;if(force){for(const k in last)delete last[k];statSig=""}
+ const rv=(typeof RV!=="undefined"&&RV)||{},live=!!rv.armed;if(!MODE)MODE=live&&rv.L&&rv.L.length?"live":"paper";
+ const c=typeof coin!=="undefined"?coin:"BTC",r=read(c),q=r.q,dec=(typeof DEC!=="undefined"&&DEC[c])||2;r.pu=smooth(c,r.pu);
+ try{for(const id of ["r","s"]){const pl=typeof CHT!=="undefined"&&CHT.pl&&CHT.pl[id];if(pl&&pl.l.options().axisLabelVisible)pl.l.applyOptions({axisLabelVisible:false})}}catch(e){}
+ // banner chips
+ const lp=$("glLive");if(lp){const t=live?"LIVE · KALSHI":"PAPER · KALSHI";if(lp.lastChild.textContent!==t){lp.lastChild.textContent=t;lp.className="gl-live"+(live?"":" off")}}
+ const sb=$("glSnd"),vb=$("vbtn");if(sb&&vb&&sb.textContent!==vb.textContent)sb.textContent=vb.textContent;
+ {const T=((typeof DB!=="undefined"&&DB&&DB.trades)||[]).filter(t=>t&&!t.test&&t.pnl!=null),d0=new Date();d0.setHours(0,0,0,0);const td=T.filter(t=>(t.ts||t.closeAt||0)*1000>=d0.getTime()),w=td.filter(t=>t.won).length,net=td.reduce((a,t)=>a+t.pnl,0);
+  put($("glToday"),'TODAY<b class="'+(net>=0?"up":"dn")+'">'+M$(net)+'</b>'+w+'W · '+(td.length-w)+'L')}
+ // duo
+ if(duo){const rp=(rv.pos||[]).find(x=>x.coin===c&&x.close>Date.now());
+ if(rp){const up2=rp.side==="UP",bid=up2?q.yb:q.nb,b=bid!=null?bid/100:null,cost=rp.cost||rp.n*rp.px,sellNow=b!=null?rp.n*b-.07*b*(1-b)*rp.n-cost:null,lf=(rp.close-Date.now())/1000,ref=(()=>{let v=r.price;try{if(lf<=60&&lf>0&&typeof S1!=="undefined"&&S1[c]&&S1[c].length){const nn=Math.max(1,Math.min(60,Math.round(60-lf))),w=S1[c].slice(-nn);v=(w.reduce((x,y)=>x+y,0)+r.price*Math.max(0,60-w.length))/60}}catch(e){}return v})(),win=ref!=null&&q.target!=null&&(up2?ref>=q.target:ref<q.target),endNow=win?rp.n-cost:-cost;
+  put(duo,'<div class="gl-pos'+(win?"":" lose")+'"><div class="h"><span>💵 YOUR <span class="'+(up2?"up":"dn")+'">'+c+' '+rp.side+'</span> ×'+rp.n+' @ '+Math.round(rp.px*100)+'¢</span><span>'+(lf>0?Math.floor(lf/60)+":"+String(Math.floor(lf%60)).padStart(2,"0"):"")+'</span></div>'+
+   '<div class="st '+(win?"up":"dn")+'">'+(win?"✅ WINNING right now":"⚠️ LOSING right now")+(lf<=60?" · by Kalshi's 60-s average":"")+'</div><div class="row"><div>If it ends now<b class="'+(endNow>=0?"up":"dn")+'">'+M$(endNow)+'</b></div><div>Sell now'+(bid!=null?" at "+bid+"¢":"")+'<b class="'+(sellNow!=null&&sellNow>=0?"up":"dn")+'">'+(sellNow!=null?M$(sellNow):"--")+'</b></div></div></div>'+
+   (window.__sell&&Date.now()-window.__sell<9000?'<button class="gl-go cash" data-a="wait" style="margin-top:10px;opacity:.85">⏳ SELLING ON KALSHI…</button>':'<button class="gl-go cash" data-a="cash" style="margin-top:10px">💰 CASH OUT'+(bid!=null?" · "+bid+"¢":"")+(sellNow!=null?" · "+M$(sellNow):"")+'</button>'))}
+ else{const has=r.pu!=null,up=has?Math.round(r.pu*100):null,dn=has?100-up:null,call=r.call,ca=call?(call.side==="UP"?q.yes:q.no):null;
+  put(duo,'<div class="gl-sk"><span class="dn">DOWN '+(has?dn+"%":"--")+'</span><span>OSHI\'S ODDS</span><span class="up">UP '+(has?up+"%":"--")+'</span></div><div class="gl-split"><i class="d" style="width:'+(has?dn:50)+'%"></i><i class="u" style="width:'+(has?up:50)+'%"></i></div><div class="gl-duo"><button data-a="dn" class="dn'+(!has||dn>up?"":" lag")+'"><span class="a">⬇</span><span style="text-align:right"><b>'+(q.no!=null?q.no+"¢":"--")+'</b><small>BUY DOWN</small></span></button><button data-a="up" class="up'+(!has||up>=dn?"":" lag")+'"><span><b>'+(q.yes!=null?q.yes+"¢":"--")+'</b><small>BUY UP</small></span><span class="a">⬆</span></button></div>'+
+   '<div class="gl-meta">'+(call?'Oshi called <b class="'+(call.side==="UP"?"up":"dn")+'">'+call.side+' at '+call.ask+'¢</b>'+(ca!=null?" · now "+ca+"¢":""):(has?"Oshi's odds · no call yet":"Oshi is reading "+c+"…"))+' · '+(r.left>0?Math.floor(r.left/60)+":"+String(Math.floor(r.left%60)).padStart(2,"0")+" left":"")+'</div>'+
+   (call?'<button class="gl-go" data-a="go">⚡ TAIL OSHI · '+call.side+(ca!=null?" "+ca+"¢":"")+'</button>':'<button class="gl-go off" data-a="go">⏳ WAITING FOR OSHI\'S CALL</button>'))}}
+ // stats (rebuilt only when the data or view changes)
+ if(stats){const T=trades().sort((a,b)=>a.t-b.t),sig=MODE+"|"+TAB+"|"+RNG+"|"+HF+"|"+T.length+"|"+(T.length?T[T.length-1].t+":"+T[T.length-1].pnl:"");
+  if(sig!==statSig){statSig=sig;const n=T.length,w=T.filter(x=>x.won).length,net=T.reduce((a,x)=>a+x.pnl,0),gw=T.filter(x=>x.pnl>0).reduce((a,x)=>a+x.pnl,0),gl=-T.filter(x=>x.pnl<0).reduce((a,x)=>a+x.pnl,0);
+   let sk=0,sw=null;for(let i=n-1;i>=0;i--){if(sw==null)sw=T[i].won;if(T[i].won!==sw)break;sk++}
+   const days={};T.forEach(x=>{const k=new Date(x.t).toDateString();days[k]=(days[k]||0)+x.pnl});const dv=Object.values(days),best=dv.length?Math.max(...dv):0;
+   let cum=0,peak=0,dd=0;T.forEach(x=>{cum+=x.pnl;peak=Math.max(peak,cum);dd=Math.min(dd,cum-peak)});
+   const stake=T.reduce((a,x)=>a+(x.cost||0),0),ret=stake?net/stake*100:0,nw=T.filter(x=>x.pnl>0).length,nl=T.filter(x=>x.pnl<0).length;
+   let cc=0;const bars=T.slice(-16).map(x=>cc+=x.pnl),bmn=Math.min(0,...bars),bmx=Math.max(1e-9,...bars);
+   let h='<div class="gl-tabs">'+segB(TAB,[["ov","Overview"],["hist","History"]],"t")+segB(MODE,[["paper","Paper"],["live","Live"]],"m")+'</div>';
+   if(TAB==="ov"){h+='<div class="gl-big"><div><div class="k">Total profit ('+(MODE==="live"?"Real":"Paper")+')</div><div class="v '+(net>=0?"up":"dn")+'">'+M$(net)+'</div><div class="'+(ret>=0?"up":"dn")+'" style="font:900 13px Inter">'+(ret>=0?"▲ +":"▼ ")+ret.toFixed(2)+'% on money staked</div></div>'+RINGH(n?w/n:0,'#2dffa0',(n?Math.round(w/n*100):0)+'%','WIN RATE',86)+'</div>'+
+    '<div class="gl-grid"><div class="gl-t"><div class="l">📉 Drawdown</div><div class="v dn">-$'+Math.abs(dd).toFixed(2)+'</div></div><div class="gl-t"><div class="l">🤝 Trades</div><div class="v">'+n+'</div></div><div class="gl-t"><div class="l">🔥 Streak</div><div class="v '+(sw?"up":"dn")+'">'+(sk?(sw?"W":"L")+sk:"--")+'</div></div>'+
+    '<div class="gl-t"><div class="l">💎 Profit factor</div><div class="v">'+(gl?(gw/gl).toFixed(2):"--")+'</div></div><div class="gl-t"><div class="l">⬆ Avg win</div><div class="v up">'+M$(gw/(nw||1))+'</div></div><div class="gl-t"><div class="l">⬇ Avg loss</div><div class="v dn">-$'+(gl/(nl||1)).toFixed(2)+'</div></div></div>'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 4px"><b style="font:900 14px Inter;color:#fff">Performance</b><span class="gl-tabs" style="margin:0;gap:4px">'+segB(RNG,[["1D","1D"],["1W","1W"],["1M","1M"],["ALL","ALL"]],"r")+'</span></div><div class="gl-chart">'+chartSVG(T)+'</div>'+
+    '<div class="gl-row3"><div><div class="l">Best day</div><div class="v up">'+M$(best)+'</div></div><div><div class="l">Total return</div><div class="v '+(net>=0?"up":"dn")+'">'+M$(net)+'</div></div><div><div class="l">Max drawdown</div><div class="v dn">-$'+Math.abs(dd).toFixed(2)+'</div></div></div>'+
+    (MODE==="paper"?'<p class="mute" style="font-size:11px;margin-top:8px">Paper wins include early cash-outs. Your real money is the true scorecard — tap Live.</p>':'')}
+   else{const Hh=T.slice().reverse().filter(x=>HF==="all"||(HF==="w"?x.won:!x.won)).slice(0,40);
+    h+='<div class="gl-tabs">'+segB(HF,[["all","All"],["w","Wins"],["l","Losses"]],"f")+'</div>'+(Hh.length?Hh.map(x=>'<div class="gl-h"><div class="a" style="color:'+(x.side==="UP"?"#2dffa0":"#ff2a4d")+';text-shadow:0 0 10px currentColor">'+(x.side==="UP"?"⬆":"⬇")+'</div><div><b class="'+(x.side==="UP"?"up":"dn")+'">'+x.side+' · '+x.coin+'</b><div class="s">'+new Date(x.t).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+' · at '+x.ask+'¢</div></div><div class="p '+(x.pnl>=0?"up":"dn")+'">'+M$(x.pnl)+'<small>'+(x.cost?(x.pnl>=0?"+":"")+Math.max(-100,x.pnl/x.cost*100).toFixed(0)+"%":"")+'</small></div><div class="r" style="background:'+(x.won?"rgba(45,255,160,.2);color:#2dffa0":"rgba(255,42,77,.2);color:#ff6f86")+'">'+(x.won?"✓":"✕")+'</div></div>').join(""):'<p class="mute" style="font-size:12px">No trades here yet.</p>')+
+     '<div class="gl-grid"><div class="gl-t"><div class="l">Trades</div><div class="v">'+n+'</div></div><div class="gl-t"><div class="l">Win rate</div><div class="v">'+(n?Math.round(w/n*100)+"%":"--")+'</div></div><div class="gl-t"><div class="l">Net profit</div><div class="v '+(net>=0?"up":"dn")+'">'+M$(net)+'</div></div></div>'}
+   put(stats,h)}}
+ // brain
+ if(brain){const side=r.pu==null?null:r.pu>=.5?"UP":"DOWN",ps=r.pu==null?null:Math.max(r.pu,1-r.pu),K=(typeof C!=="undefined"&&C[c]&&C[c][60])||[],open=(q.closeAt||0)-900,nowS=Date.now()/1000,first=K.filter(x=>x.t>=open&&x.t<open+300&&x.t+60<=nowS+1),g=first.filter(x=>x.c>x.o).length,rd=first.filter(x=>x.c<x.o).length;
+  const why=(r.L&&r.L.why)||((typeof D!=="undefined"&&D[c]&&D[c].why)||"Reading the market");
+  let rs=null;try{const p=typeof CHT!=="undefined"&&CHT.pl&&CHT.pl.r;rs=p?p.l.options().price+(q.basis||0):null}catch(e){}
+  let ins="Waiting for a clean read on "+c+".";
+  if(side&&r.price&&q.target!=null){const above=r.price>=q.target,lead=above?"UP":"DOWN";ins=c+" is "+(above?"above":"below")+" the target by $"+Math.abs(r.price-q.target).toFixed(dec)+(first.length?" with "+g+" green / "+rd+" red early candles":"")+" — "+(side===lead?"momentum favors <b>"+side+"</b>.":"she leans <b>"+side+"</b> against the current side, so it is a closer call.")+(rs&&r.price<rs?" Watch resistance at $"+rs.toFixed(dec)+".":"")+(r.call?" She <b>called "+r.call.side+" at "+r.call.ask+"¢</b>.":"")}
+  const tok=!!LS("oshi.tailtok");
+  put($("glBsub"),"LIVE ANALYSIS · "+c);put($("glBwhy"),String(why).slice(0,100));
+  put($("glBbody"),'<div class="gl-2"><div class="gl-t"><div class="l">🎯 Probability engine</div><div class="v">'+(ps!=null?(ps*100).toFixed(1)+"%":"--")+'</div><div style="font:800 11px Inter;color:'+(side==="UP"?"#2dffa0":"#ff6f86")+'">'+(side?"leaning "+side:"")+'</div><div class="gl-seg10">'+Array.from({length:10},(_,i)=>'<i class="'+(ps!=null&&i<Math.round(ps*10)?"on":"")+'"></i>').join("")+'</div></div>'+
+   '<div class="gl-t"><div class="l">⚡ Execution engine</div><div class="v '+(live?"up":"")+'">'+(live?"Ready":"Off")+'</div><div style="font:800 11px Inter;color:#a8acd6">'+(live?(rv.tiers==="manual"?"your taps only":"auto · "+(rv.tiers||""))+" · $"+(rv.per||"?")+"/trade":"real money is off")+(tok?" · 🔓":"")+'</div></div></div>'+
+   '<div class="gl-ins">💬 <b>Oshi\'s insight:</b> "'+ins+'"</div>')}
+ if(prof){const m=$("glMode");if(m){const t=live?"👑 Real money ON":"📄 Paper mode";if(m.textContent!==t)m.textContent=t}}
+}
+setInterval(()=>{try{draw()}catch(e){}},1000);addEventListener("oshi:q",()=>{try{draw()}catch(e){}});
+document.addEventListener("click",e=>{if(e.target.closest("nav button"))setTimeout(()=>{try{draw(true)}catch(x){}},60)});
+// ---------- theme picker: "✨ Glow" becomes the look ----------
+const seg=document.getElementById("thSeg");
+const setG=on=>{document.body.classList.toggle("glow",on);if(on){document.body.classList.add("aurora");document.body.classList.remove("frost","neon");LS("oshi.theme","glow")}
+ if(seg)seg.querySelectorAll("button").forEach(x=>x.classList.toggle("on",on?x.dataset.t==="glow":x.classList.contains("on")&&x.dataset.t!=="glow"));
+ const m=document.querySelector('meta[name="theme-color"]');if(m&&on)m.content="#000000";try{if(typeof chStyle==="function")chStyle()}catch(e){}draw(true)};
+if(seg){const b=document.createElement("button");b.dataset.t="glow";b.textContent="✨ Glow";seg.prepend(b);
+ seg.querySelectorAll("button").forEach(x=>x.addEventListener("click",()=>{if(x.dataset.t==="glow")setG(true);else if(document.body.classList.contains("glow")){document.body.classList.remove("glow");draw(true)}}))}
+if(!LS("oshi.glowSeen")||LS("oshi.theme")==="glow"||LS("oshi.theme")==="orbit"||!LS("oshi.ox1")){LS("oshi.glowSeen","1");setG(true)}
+// chart: TradingView-style colors in Glow
+try{const o=window.chStyle;if(typeof o==="function"){window.chStyle=function(){const r=o.apply(this,arguments);try{if(document.body.classList.contains("glow")&&CHT.s&&CHT.s.k){CHT.s.k.applyOptions({upColor:"#2dffa0",downColor:"#ff2a4d",wickUpColor:"#2dffa0",wickDownColor:"#ff2a4d"});CHT.c.applyOptions({grid:{vertLines:{color:"rgba(75,59,255,.10)"},horzLines:{color:"rgba(75,59,255,.12)"}},layout:{textColor:"#a8acd6"}})}}catch(e){}return r}}}catch(e){}
+try{if(typeof chStyle==="function")chStyle()}catch(e){}
+})();
+
+
+// ---------- 🌌 4.1: v2 layout — art banners on every tab, 5 tabs, Live Market Analysis, organized sections ----------
+(function(){
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
+const $=i=>document.getElementById(i);
+const G="body.aurora.glow ";
+try{const l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap";document.head.appendChild(l)}catch(e){}
+let N=0;const id=()=>"v2"+(++N);
+function FIG(){const i=id();return '<svg class="v2-fig" viewBox="0 0 200 240" aria-hidden="true"><defs><radialGradient id="'+i+'m" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#fff"/><stop offset=".2" stop-color="#ffb3c1"/><stop offset=".55" stop-color="#ff2d55"/><stop offset="1" stop-color="#7a0014"/></radialGradient><linearGradient id="'+i+'r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4b8ff"/><stop offset=".5" stop-color="#9b5cff"/><stop offset="1" stop-color="#5b6cff"/></linearGradient><filter id="'+i+'f" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="x"/><feGaussianBlur stdDeviation="12" result="y"/><feMerge><feMergeNode in="y"/><feMergeNode in="x"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+
+ '<path d="M30 240 C22 180 40 140 100 132 C160 140 178 180 170 240Z" fill="#0d0830"/><path d="M42 146 C32 80 62 36 100 35 C140 36 170 80 158 146 C146 126 124 116 100 116 C76 116 56 126 42 146Z" fill="#03020f"/>'+
+ '<g filter="url(#'+i+'f)" fill="none" stroke-width="3.5" stroke-linecap="round"><path d="M30 240 C22 180 40 140 70 134" stroke="url(#'+i+'r)"/><path d="M170 240 C178 180 160 140 130 134" stroke="#ff6a8a"/><path d="M42 146 C32 80 62 36 100 35 C140 36 170 80 158 146" stroke="url(#'+i+'r)"/><path d="M100 35 L94 18 L104 28 L110 12 L113 37" stroke="#d4b8ff"/><path d="M100 150 L100 240" stroke="#9b5cff" stroke-width="2.5"/></g>'+
+ '<circle cx="100" cy="86" r="44" fill="none" stroke="#ff2d55" stroke-width="1.5" opacity=".6" filter="url(#'+i+'f)"/><g filter="url(#'+i+'f)"><ellipse cx="100" cy="86" rx="30" ry="34" fill="url(#'+i+'m)"/></g><path d="M82 94 L86 74 L94 84 L100 66 L106 84 L114 74 L118 94Z" fill="#1a0008"/><path d="M85 100 H115" stroke="#1a0008" stroke-width="3" stroke-linecap="round"/><circle cx="100" cy="82" r="3" fill="#fff"/></svg>'}
+function AVS(){const i=id();return '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="'+i+'" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#fff"/><stop offset=".2" stop-color="#ffb3c1"/><stop offset=".55" stop-color="#ff2d55"/><stop offset="1" stop-color="#7a0014"/></radialGradient></defs><rect width="100" height="100" rx="28" fill="#0c0626" stroke="#9b5cff" stroke-width="3"/><path d="M20 100 C20 72 32 58 50 56 C68 58 80 72 80 100Z" fill="#160d42" stroke="#9b5cff" stroke-width="3"/><path d="M24 66 C20 36 32 18 50 17 C68 18 80 36 76 66 C70 56 60 51 50 51 C40 51 30 56 24 66Z" fill="#05031a" stroke="#d4b8ff" stroke-width="3"/><ellipse cx="50" cy="39" rx="14" ry="16" fill="url(#'+i+')"/><path d="M42 43 L44 33 L48 38 L50 30 L52 38 L56 33 L58 43Z" fill="#1a0008"/></svg>'}
+const AV=()=>{const u=LS("oshi.avatar");return u?'<img src="'+u+'" alt="">':AVS()};
+const BOLT='<svg class="v2-bolt" viewBox="0 0 390 210" preserveAspectRatio="none" aria-hidden="true"><path d="M200 0 L186 44 L200 48 L178 100 L194 104 L172 160" fill="none" stroke="#ff2d55" stroke-width="2" opacity=".7"/><path d="M330 0 L318 34 L330 38 L312 80" fill="none" stroke="#38e1ff" stroke-width="1.5" opacity=".6"/><path d="M20 210 L40 170 L30 166 L56 120" fill="none" stroke="#9b5cff" stroke-width="1.6" opacity=".6"/></svg>';
+const css=`
+${G}#glBan,${G}main.view > .sect,${G}.qj,${G}nav button[data-v="livefeed"],${G}#lvBanner{display:none!important}
+.v2{display:none}${G}.v2{display:block}${G}.v2.v2-seg{display:flex}${G}#glStats,${G}#glProf,${G}#glLearn{padding:14px!important}#v2Lma,#v2Sig,#v2Chk{contain:layout paint}${G}#glLearn>.gl-hd{display:none!important}
+.v2-hero{position:relative;height:200px;margin:0 -12px 12px;overflow:hidden;contain:paint;transform:translateZ(0);will-change:transform;border-radius:0 0 30px 30px;border-bottom:1.5px solid rgba(155,92,255,.6);box-shadow:0 8px 26px rgba(155,92,255,.3);
+ background:radial-gradient(55% 75% at 72% 45%,rgba(255,45,85,.45),transparent 62%),radial-gradient(70% 90% at 10% 100%,rgba(91,108,255,.35),transparent 65%),linear-gradient(160deg,#1a0742,#05021a)}
+.v2-hero.sm{height:168px}
+.v2-hero .rays{position:absolute;left:72%;top:46%;width:620px;height:620px;transform:translate(-50%,-50%);background:repeating-conic-gradient(rgba(155,92,255,.18) 0 4deg,transparent 4deg 13deg);-webkit-mask:radial-gradient(circle,#000,transparent 60%);mask:radial-gradient(circle,#000,transparent 60%)}
+.v2-bolt{position:absolute;inset:0;width:100%;height:100%;filter:drop-shadow(0 0 5px rgba(255,45,85,.7))}
+.v2-fig{position:absolute;right:-6px;bottom:-30px;width:190px;height:228px}
+.v2-hero.sm .v2-fig{width:160px;height:192px}
+.v2-hero .art{position:absolute;inset:0;background-size:cover;background-position:center 20%;display:none}
+.v2-hero.img .art{display:block}.v2-hero.img .v2-fig,.v2-hero.img .rays,.v2-hero.img .v2-bolt{display:none}
+.v2-hero.img::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,2,16,.85) 0%,rgba(4,2,16,.35) 55%,transparent 80%),linear-gradient(0deg,rgba(4,2,16,.7),transparent 45%)}
+.v2-logo{position:absolute;left:16px;top:52px;z-index:2;font:400 42px/.86 "Permanent Marker",Orbitron,cursive;transform:rotate(-6deg);transform-origin:left;background:linear-gradient(100deg,#fff 0%,#d8c2ff 40%,#9b5cff 70%,#ff2d55);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(155,92,255,.9)) drop-shadow(0 2px 0 #1a0742)}
+.v2-hero.sm .v2-logo{top:50px;font-size:38px}
+.v2-logo span{display:block;margin-left:24px;font-size:34px;background:linear-gradient(100deg,#ff7a95,#ff2d55);-webkit-background-clip:text;background-clip:text;color:transparent}
+.v2-tag{position:absolute;left:18px;bottom:18px;z-index:2;font:400 13px "Permanent Marker",cursive;color:#ffb3c4;transform:rotate(-4deg);text-shadow:0 0 8px rgba(255,45,85,.7)}
+.v2-hp{position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:8px;z-index:3}
+.v2-live{font:900 10.5px Inter,sans-serif;letter-spacing:.08em;padding:7px 10px;border-radius:999px;border:1.5px solid #1fffa0;color:#9dffd3;background:rgba(31,255,160,.12);box-shadow:0 0 12px rgba(31,255,160,.6)}
+.v2-live i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#1fffa0;box-shadow:0 0 8px #1fffa0;margin-right:6px;vertical-align:1px}
+.v2-live.off{border-color:#9b98c9;color:#d7d4f5;background:rgba(80,70,140,.25);box-shadow:none}.v2-live.off i{background:#9b98c9;box-shadow:none}
+.v2-ib{width:32px;height:32px;border-radius:11px;display:grid;place-items:center;border:1.5px solid rgba(155,92,255,.7);background:rgba(20,8,50,.7);box-shadow:0 0 12px rgba(155,92,255,.6);font-size:14px;color:#fff;padding:0}
+.v2-today{position:absolute;left:14px;top:calc(12px + env(safe-area-inset-top,0px));z-index:3;font:900 11px Inter,sans-serif;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.4);color:#fff}
+.v2-today b{margin:0 2px}
+.v2-seg{display:flex;gap:5px;padding:4px;border-radius:15px;background:rgba(10,5,30,.85);border:1px solid rgba(155,92,255,.4);margin:0 0 12px}
+.v2-seg button{flex:1;padding:9px 0;border-radius:11px;border:0;background:transparent;font:900 12.5px Inter,sans-serif;color:#a8acd6}
+.v2-seg button.on{color:#fff;background:linear-gradient(160deg,#8b3dff,#5b3bff);box-shadow:0 0 14px rgba(139,61,255,.85)}
+${G}#glStats button[data-t]{display:none!important}
+${G}#results:not(.v2-bd)>.panel,${G}#results:not(.v2-bd)>p.note{display:none!important}${G}#results.v2-bd #glStats{display:none!important}
+${G}#practice [data-v2g]{display:none!important}${G}#practice[data-g="guides"] [data-v2g="guides"],${G}#practice[data-g="practice"] [data-v2g="practice"],${G}#practice[data-g="coach"] [data-v2g="coach"]{display:block!important}
+${G}#brain [data-v2g]{display:none!important}${G}#brain[data-g="brain"] [data-v2g="brain"],${G}#brain[data-g="live"] [data-v2g="live"],${G}#brain[data-g="report"] [data-v2g="report"]{display:block!important}
+${G}#trade>.panel{display:none!important}${G}#trade.v2-more>.panel:not(#mytr){display:block!important}
+.v2-more-b{width:100%;margin:4px 0 14px;padding:12px;border-radius:14px;border:1px dashed rgba(155,92,255,.55);background:rgba(10,5,30,.6);font:900 12.5px Inter,sans-serif;color:#c4b5fd}
+${G}#heroTop .timer{position:relative!important;width:92px!important;height:92px!important;flex:none;display:grid!important;place-content:center;text-align:center;border-radius:50%}
+${G}#heroTop .timer::before{content:""!important;display:block!important;position:absolute!important;inset:0!important;border-radius:50%!important;background:conic-gradient(var(--rc,#38e1ff) calc(var(--pct,1)*360deg),rgba(155,92,255,.22) 0)!important;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));filter:drop-shadow(0 0 6px var(--rc,#38e1ff));opacity:1!important;animation:none!important;transform:none!important}
+${G}#heroTop .timer .n{font:900 22px Orbitron,sans-serif!important}${G}#heroTop .timer small{font:900 8.5px Inter,sans-serif!important;letter-spacing:.12em;text-transform:uppercase}
+.v2-c{position:relative;border-radius:22px;padding:15px;margin-bottom:14px;background:linear-gradient(180deg,rgba(28,14,70,.85),rgba(8,4,26,.95)) padding-box,linear-gradient(135deg,#b78cff,#5b6cff 45%,#ff2d55) border-box;border:1.5px solid transparent;box-shadow:0 0 16px rgba(155,92,255,.32),inset 0 1px 0 rgba(255,255,255,.1)}
+.v2-ct{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.v2-ct b{font:900 14px Inter,sans-serif;color:#fff;text-shadow:0 0 10px rgba(155,92,255,.8)}.v2-ct span{font:800 10.5px Inter,sans-serif;color:#8b86c4}
+.v2-k{font:800 10.5px Inter,sans-serif;color:#a8acd6;letter-spacing:.06em}
+.v2-big{font:900 26px Orbitron,sans-serif}
+.v2-pulse{display:flex;align-items:center;gap:10px}
+.v2-bars{display:flex;gap:3px;margin-top:6px}.v2-bars i{flex:1;height:7px;border-radius:2px;background:rgba(155,92,255,.2)}.v2-bars i.on{background:linear-gradient(90deg,#1fffa0,#38e1ff);box-shadow:0 0 6px rgba(31,255,160,.7)}.v2-bars.r i.on{background:linear-gradient(90deg,#ff2d55,#ff8a3d);box-shadow:0 0 6px rgba(255,45,85,.7)}
+.v2-g3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}
+.v2-t{position:relative;overflow:hidden;border-radius:15px;padding:10px;background:rgba(10,5,30,.8);border:1px solid rgba(155,92,255,.35);min-height:74px}
+.v2-t .v2-k{font-size:9.5px}.v2-t .v{font:900 17px Orbitron,sans-serif;margin-top:3px;color:#fff}.v2-t .ic{position:absolute;right:8px;top:7px;font-size:14px}
+.v2-t svg.sp{display:block;margin-top:5px}
+.v2-sect{font:900 10px Inter,sans-serif;letter-spacing:.18em;color:#8b86c4;margin:12px 2px 8px}
+.v2-chip{display:inline-flex;align-items:center;gap:5px;font:900 10.5px Inter,sans-serif;padding:6px 9px;border-radius:10px;margin:0 4px 6px 0;border:1px solid rgba(31,255,160,.5);background:rgba(31,255,160,.1);color:#b9ffe0}
+.v2-chip.r{border-color:rgba(255,45,85,.55);background:rgba(255,45,85,.1);color:#ffc0cc}.v2-chip.n{border-color:rgba(160,160,220,.45);background:rgba(120,120,200,.1);color:#d5d3f3}
+.v2-say{display:flex;gap:10px;align-items:flex-start;padding:11px;border-radius:16px;border:1px solid rgba(255,45,85,.55);background:linear-gradient(160deg,rgba(80,6,30,.5),rgba(20,4,20,.6));font:700 12.5px/1.45 Inter,sans-serif;color:#ffe3ea;margin-top:6px}
+.v2-say .av{width:34px;height:34px;flex:none;border-radius:10px;overflow:hidden}.v2-say .av svg,.v2-say .av img{width:100%;height:100%;object-fit:cover;display:block}.v2-say b{color:#ff9fb2}
+.v2-sig{display:flex;justify-content:space-between;align-items:center}
+.v2-ring{position:relative;flex:none}.v2-ring svg{position:absolute;inset:0}.v2-ring div{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font:900 18px Orbitron,sans-serif;line-height:1.05}.v2-ring small{display:block;font:900 8px Inter,sans-serif;color:#a8acd6;letter-spacing:.1em}
+.v2-chk{display:flex;gap:10px;align-items:center}.v2-chk ul{list-style:none;font:800 12.5px/1.95 Inter,sans-serif;padding:0;margin:0}
+.v2-up{color:#1fffa0;text-shadow:0 0 10px rgba(31,255,160,.55)}.v2-dn{color:#ff2d55;text-shadow:0 0 10px rgba(255,45,85,.55)}.v2-nt{color:#ffc83d}
+.gl-learn .v2-pb{height:5px;border-radius:9px;background:rgba(155,92,255,.2);margin-top:6px;overflow:hidden}.gl-learn .v2-pb i{display:block;height:100%;background:linear-gradient(90deg,#9b5cff,#ff2d55)}
+${G}#glProf .gl-av{overflow:hidden}${G}#glProf .gl-av img{width:100%;height:100%;object-fit:cover;border-radius:18px}
+`;
+const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
+// tab order: Trade · Stats · Learn · Oshi · Settings
+try{const nv=document.querySelector("nav>div")||document.querySelector("nav");["trade","results","practice","brain","settings","livefeed"].forEach(v=>{const b=nv.querySelector('button[data-v="'+v+'"]');if(b)nv.appendChild(b)})}catch(e){}
+// ---------- heroes ----------
+const HEROES=[];
+function hero(view,title,tag,big){const v=$(view);if(!v)return null;const h=document.createElement("div");h.className="v2 v2-hero"+(big?"":" sm");
+ h.innerHTML='<div class="rays"></div>'+BOLT+'<div class="art"></div>'+FIG()+'<div class="v2-hp"><span class="v2-live"><i></i><span>LIVE</span></span><button class="v2-ib" data-h="snd">🔈</button><button class="v2-ib" data-h="set">⚙️</button></div>'+(big?'<span class="v2-today"></span>':'')+'<div class="v2-logo">'+title+'</div><div class="v2-tag">'+tag+'</div>';
+ h.addEventListener("click",e=>{const b=e.target.closest("[data-h]");if(!b)return;if(b.dataset.h==="snd"){const x=$("vbtn");if(x)x.click()}else if(typeof go==="function")go("settings")});
+ const deck=view==="trade"?v.querySelector(".deck"):null;if(deck)deck.insertBefore(h,deck.firstChild);else v.insertBefore(h,v.firstChild);HEROES.push(h);return h}
+hero("trade","OSHI<span>TRADER</span>","Trade smarter. Win bigger.",true);
+hero("results","STATS","Track every win.");
+hero("practice","LEARN","Learn · Improve · Dominate.");
+hero("brain","OSHI<span>BRAIN</span>","Learn. Adapt. Dominate.");
+hero("settings","SETTINGS","Customize · Optimize · Control.");
+function art(){const u=LS("oshi.banner");HEROES.forEach(h=>{const a=h.querySelector(".art");if(u){a.style.backgroundImage='url("'+u+'")';h.classList.add("img")}else{a.style.backgroundImage="";h.classList.remove("img")}})}
+art();
+// ---------- segments ----------
+function seg(view,items,cur,onPick){const v=$(view);if(!v)return null;const s=document.createElement("div");s.className="v2 v2-seg";
+ s.innerHTML=items.map(([k,l])=>'<button data-k="'+k+'" class="'+(k===cur?"on":"")+'">'+l+'</button>').join("");
+ const h=v.querySelector(".v2-hero");(h&&h.after)?h.after(s):v.prepend(s);
+ s.addEventListener("click",e=>{const b=e.target.closest("button[data-k]");if(!b)return;s.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));onPick(b.dataset.k)});onPick(cur);return s}
+const h2=p=>{const e=p.querySelector("h2,.ph");return e?e.textContent:""};
+// Stats: Overview / History / Breakdown
+seg("results",[["ov","Overview"],["hist","History"],["bd","Breakdown"]],LS("oshi.v2st")||"ov",k=>{LS("oshi.v2st",k);const r=$("results");if(!r)return;r.classList.toggle("v2-bd",k==="bd");
+ if(k!=="bd"){const b=document.querySelector('#glStats button[data-t="'+k+'"]');if(b)b.click();else setTimeout(()=>{const b2=document.querySelector('#glStats button[data-t="'+k+'"]');if(b2)b2.click()},600)}});
+// Learn: Guides / Practice / Coach
+{const pr=$("practice");if(pr){const gl=$("glLearn");if(gl)gl.dataset.v2g="guides";
+ pr.querySelectorAll(":scope>.panel,:scope>.card:not(.v2)").forEach(p=>{if(p.dataset.v2g)return;p.dataset.v2g=/coach|step-by-step|grades/i.test(h2(p))?"coach":"practice"});
+ seg("practice",[["guides","Guides"],["practice","Practice"],["coach","Coach"]],LS("oshi.v2lr")||"guides",k=>{LS("oshi.v2lr",k);pr.dataset.g=k});
+ // reading progress on each guide
+ const seen=new Set(JSON.parse(LS("oshi.v2read")||"[]"));
+ document.querySelectorAll("#glLearn .gl-learn").forEach(r=>{const k=r.dataset.k;const t=r.querySelector("div:nth-child(2)");if(t&&!t.querySelector(".v2-pb"))t.insertAdjacentHTML("beforeend",'<div class="v2-pb"><i style="width:'+(seen.has(k)?100:0)+'%"></i></div>');
+  r.addEventListener("click",()=>{seen.add(k);LS("oshi.v2read",JSON.stringify([...seen]));const i=r.querySelector(".v2-pb i");if(i)i.style.width="100%"})})}}
+// Oshi: Brain / Live calls / Report card  (Live calls move here from their own tab)
+{const br=$("brain"),lf=$("livefeed");if(br){
+ const sig=document.createElement("div");sig.className="v2 v2-c";sig.id="v2Sig";sig.dataset.v2g="brain";
+ const chk=document.createElement("div");chk.className="v2 v2-c";chk.id="v2Chk";chk.dataset.v2g="brain";
+ const gb=$("glBrain");if(gb){gb.dataset.v2g="brain";gb.style.display="none"}
+ br.querySelectorAll(":scope>.panel,:scope>.card:not(.v2):not(#glBrain)").forEach(p=>{if(p.dataset.v2g)return;p.dataset.v2g=/oshi\+ or classic|report card|honest|best &|worst|trade light/i.test(h2(p))||p.id==="rcard"||p.id==="tierCmp"?"report":"brain"});
+ const wrap=document.createElement("div");wrap.dataset.v2g="live";wrap.id="v2Live";
+ if(lf){[...lf.children].forEach(ch=>{if(ch.id!=="lvBanner")wrap.appendChild(ch)})}
+ br.appendChild(wrap);
+ const first=br.querySelector('[data-v2g="brain"]:not(.v2)');br.insertBefore(chk,first);br.insertBefore(sig,chk);
+ seg("brain",[["brain","Brain"],["live","Live calls"],["report","Report card"]],LS("oshi.v2br")||"brain",k=>{LS("oshi.v2br",k);br.dataset.g=k});
+ const og=window.go;if(typeof og==="function"){window.go=function(v){if(v==="livefeed"){og("brain");br.dataset.g="live";const s=br.querySelector(".v2-seg");if(s)s.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.k==="live"));return}return og.apply(this,arguments)}}}}
+// Trade: extra panels behind one button
+{const tr=$("trade");if(tr){const b=document.createElement("button");b.className="v2 v2-more-b";b.textContent="⋯ More market details (Oshi's engine, exchanges, chart read)";
+ tr.appendChild(b);b.onclick=()=>{tr.classList.toggle("v2-more");b.textContent=tr.classList.contains("v2-more")?"▲ Hide market details":"⋯ More market details (Oshi's engine, exchanges, chart read)"}}}
+// Live Market Analysis card
+const lma=document.createElement("div");lma.className="v2 v2-c";lma.id="v2Lma";
+{const duo=$("glDuo"),deck=document.querySelector("#trade .deck");if(duo&&duo.parentNode)duo.parentNode.insertBefore(lma,duo.nextSibling);else if(deck)deck.appendChild(lma)}
+// Settings: your own avatar picture too
+{const pf=$("glProf");if(pf){const up=pf.querySelector(".gl-up");if(up)up.insertAdjacentHTML("afterend",'<div class="gl-up"><label>🙂 Avatar picture<input type="file" accept="image/*" id="v2Av" style="display:none"></label><button id="v2AvClr">↺ Default avatar</button></div>');
+ const f=$("v2Av");if(f)f.onchange=e=>{const x=e.target.files&&e.target.files[0];if(!x)return;const img=new Image(),u=URL.createObjectURL(x);img.onload=()=>{try{const S=256,cv=document.createElement("canvas");cv.width=S;cv.height=S;const sc=Math.max(S/img.width,S/img.height),w=img.width*sc,h=img.height*sc;cv.getContext("2d").drawImage(img,(S-w)/2,(S-h)/2*0.4,w,h);LS("oshi.avatar",cv.toDataURL("image/jpeg",.85));avatars();if(typeof toast==="function")toast("🙂 Avatar set")}catch(z){}URL.revokeObjectURL(u)};img.src=u};
+ const c=$("v2AvClr");if(c)c.onclick=()=>{try{localStorage.removeItem("oshi.avatar")}catch(e){}avatars()};
+ const bf=$("glFile"),bc=$("glClr");if(bf)bf.addEventListener("change",()=>setTimeout(art,900));if(bc)bc.addEventListener("click",()=>setTimeout(art,100))}}
+function avatars(){document.querySelectorAll("#glProf .gl-av").forEach(a=>{const u=LS("oshi.avatar");if(u)a.outerHTML='<div class="gl-av">'+AV()+'</div>';})}
+avatars();
+// ---------- live numbers ----------
+const last={};const put=(el,h)=>{if(el&&last[el.id]!==h){last[el.id]=h;el.innerHTML=h}};
+const HIST={};const hist=(k,v)=>{const a=HIST[k]||(HIST[k]=[]);if(v!=null&&isFinite(v)){a.push(v);if(a.length>40)a.shift()}return a};
+const spark=(a,col)=>{if(a.length<2)return'<svg class="sp" width="60" height="18"></svg>';const mn=Math.min(...a),mx=Math.max(...a),r=(mx-mn)||1;return '<svg class="sp" width="60" height="18"><polyline points="'+a.map((v,i)=>(i/(a.length-1)*58+1).toFixed(1)+","+(16-(v-mn)/r*14).toFixed(1)).join(" ")+'" fill="none" stroke="'+col+'" stroke-width="2" style="filter:drop-shadow(0 0 3px '+col+')"/></svg>'};
+const RING=(f,col,txt,sub,s)=>'<div class="v2-ring" style="width:'+s+'px;height:'+s+'px"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(155,92,255,.22)" stroke-width="9"/><circle cx="50" cy="50" r="42" fill="none" stroke="'+col+'" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+(Math.max(0,Math.min(1,f))*264).toFixed(1)+' 264" transform="rotate(-90 50 50)" style="filter:drop-shadow(0 0 6px '+col+')"/></svg><div>'+txt+'<small>'+sub+'</small></div></div>';
+const GAUGE=v=>{const a=Math.PI*(1-v),x=60+44*Math.cos(a),y=58-44*Math.sin(a),i=id();return '<svg width="118" height="66" viewBox="0 0 120 66"><defs><linearGradient id="'+i+'" x1="0" x2="1"><stop offset="0" stop-color="#ff2d55"/><stop offset=".5" stop-color="#ffc83d"/><stop offset="1" stop-color="#1fffa0"/></linearGradient></defs><path d="M16 58 A44 44 0 0 1 104 58" fill="none" stroke="rgba(155,92,255,.22)" stroke-width="10" stroke-linecap="round"/><path d="M16 58 A44 44 0 0 1 104 58" fill="none" stroke="url(#'+i+')" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+(v*138.2).toFixed(1)+' 140"/><line x1="60" y1="58" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="60" cy="58" r="5" fill="#fff"/></svg>'};
+const ema=(a,n)=>{if(!a.length)return[];const k=2/(n+1),o=[a[0]];for(let i=1;i<a.length;i++)o.push(o[i-1]+(a[i]-o[i-1])*k);return o};
+const SM={};
+function analyze(c){const q=(typeof P!=="undefined"&&P[c])||{},K=((typeof C!=="undefined"&&C[c]&&C[c][60])||[]).filter(x=>x&&x.c),now=Date.now()/1000;
+ if(!q.price||K.length<30||q.target==null)return null;
+ const price=q.price,tgt=q.target-(q.basis||0),cl=K.map(x=>x.c).concat([]);cl[cl.length-1]=price;
+ const e9=ema(cl,9).pop(),e21=ema(cl,21).pop(),e12=ema(cl,12),e26=ema(cl,26),macd=e12.map((v,i)=>v-e26[i]),sigl=ema(macd,9);
+ const mUp=macd[macd.length-1]>=sigl[sigl.length-1];
+ const W=K.slice(-60);let pv=0,vv=0;W.forEach(x=>{const tp=(x.h+x.l+x.c)/3,v=x.v||0;pv+=tp*v;vv+=v});const vwap=vv?pv/vv:null;
+ const done=K.filter(x=>x.t+60<=now+1),lastV=done.length?done[done.length-1].v||0:0,avgV=done.slice(-21,-1).reduce((a,x)=>a+(x.v||0),0)/Math.max(1,Math.min(20,done.length-1)),vr=avgV?lastV/avgV:null;
+ let fl=null;try{if(typeof flowFor==="function")fl=flowFor(c,"UP")}catch(e){}
+ let tr=null;try{if(typeof trendAt==="function")tr=trendAt(c)}catch(e){}const trUp=tr!=null?tr>=(typeof px==="function"?px(c):price):e9>=e21;
+ const open=(q.closeAt||now+900)-900,rnd=done.filter(x=>x.t>=open),five=(rnd.length>=3?rnd:done).slice(rnd.length>=3?0:-5).slice(0,5),g=five.filter(x=>x.c>x.o).length,r=five.filter(x=>x.c<x.o).length;
+ const cd=g>r?"UP":r>g?"DOWN":null,cs=Math.max(g,r);
+ let pu=null;try{if(typeof model==="function")pu=model(c,Math.max(1,(q.closeAt||0)-now))}catch(e){}
+ if(pu!=null){SM[c]=SM[c]==null?pu:SM[c]*.85+pu*.15;pu=SM[c]}
+ const sigs=[price>=tgt,price>=e9,price>=e21,vwap==null?null:price>=vwap,mUp,fl==null?null:fl>=0,trUp,cd==null?null:cd==="UP"].filter(x=>x!=null),bull=sigs.filter(Boolean).length/sigs.length;
+ const side=pu==null?null:pu>=.5?"UP":"DOWN",ps=pu==null?null:Math.max(pu,1-pu),ask=side?(side==="UP"?q.yes:q.no):null,a=ask!=null?ask/100:null,edge=a!=null&&ps!=null?ps-a-.07*a*(1-a):null;
+ const grade=ps==null||edge==null?"--":ps>=.7&&edge>=.1?"A":ps>=.62&&edge>=.06?"B":edge>=0&&ps>=.58?"C":ps>=.55?"D":"F";
+ const gap=(price-tgt)/tgt*100;hist(c+"g",gap);if(ps!=null)hist(c+"p",ps*100);
+ return{q,price,tgt,e9,e21,vwap,mUp,fl,vr,trUp,g,r,n:five.length,cd,cs,bull,side,ps,ask,edge,grade,gap,left:(q.closeAt||0)-now}}
+function call(c){const now=Date.now()/1000;return((typeof DB!=="undefined"&&DB&&DB.open)||[]).find(o=>o&&o.coin===c&&!o.test&&o.closeAt>now)||null}
+function draw(){if(!document.body.classList.contains("glow"))return;
+ const c=typeof coin!=="undefined"?coin:"BTC",rv=(typeof RV!=="undefined"&&RV)||{},live=!!rv.armed;
+ // hero chips
+ HEROES.forEach(h=>{const l=h.querySelector(".v2-live");if(l){const t=live?"LIVE":"PAPER";const sp=l.querySelector("span");if(sp.textContent!==t){sp.textContent=t;l.classList.toggle("off",!live)}}const sb=h.querySelector('[data-h="snd"]'),vb=$("vbtn");if(sb&&vb&&sb.textContent!==vb.textContent)sb.textContent=vb.textContent});
+ {const td=HEROES[0]&&HEROES[0].querySelector(".v2-today");if(td){const T=((typeof DB!=="undefined"&&DB&&DB.trades)||[]).filter(t=>t&&!t.test&&t.pnl!=null),d0=new Date();d0.setHours(0,0,0,0);const S=T.filter(t=>(t.ts||t.closeAt||0)*1000>=d0.getTime()),w=S.filter(t=>t.won).length,net=S.reduce((a,t)=>a+t.pnl,0);
+  const h='TODAY <b class="'+(net>=0?"v2-up":"v2-dn")+'">'+(net<0?"-$":"+$")+Math.abs(net).toFixed(2)+'</b> · '+w+'W '+(S.length-w)+'L';if(td.innerHTML!==h)td.innerHTML=h}}
+ // Live Market Analysis
+ const A=analyze(c);
+ if(!A)put(lma,'<div class="v2-ct"><b>⚡ LIVE MARKET ANALYSIS</b><span>'+c+'</span></div><p class="v2-k" style="font-size:12px">Reading '+c+'…</p>');
+ else{const lbl=A.bull>=.75?"BULLISH":A.bull>=.6?"LEANING BULL":A.bull<=.25?"BEARISH":A.bull<=.4?"LEANING BEAR":"NEUTRAL",lc=A.bull>=.6?"v2-up":A.bull<=.4?"v2-dn":"v2-nt";
+  const cr=A.n<3?"FORMING":A.cs>=4?"STRONG":A.cs===3?"MILD":"MIXED",cc=A.cd==="UP"?"v2-up":A.cd==="DOWN"?"v2-dn":"v2-nt";
+  const gb={A:5,B:4,C:3,D:2,F:1}[A.grade]||0,chip=(ok,t)=>'<span class="v2-chip'+(ok==null?" n":ok?"":" r")+'">'+(ok==null?"●":ok?"▲":"▼")+" "+t+'</span>';
+  const fl=A.fl==null?null:A.fl>=.1?"BUY":A.fl<=-.1?"SELL":"EVEN";
+  const ca=call(c);let tip;
+  if(ca){const now=ca.side==="UP"?A.q.yes:A.q.no;tip="I called <b>"+ca.side+" at "+ca.ask+"¢</b>"+(now!=null?" — it's "+now+"¢ now.":".")+(A.left<120?" Round is closing.":now!=null&&now<=ca.ask+3?" Still a good price to tail.":" Price ran — tail only on a dip.")}
+  else if(A.side){const lead=A.price>=A.tgt?"UP":"DOWN";tip=(A.left>660?"Too early — let the first candles form. ":A.left<120?"Last 2 minutes — no new entries. ":"")+"I lean <b>"+A.side+" "+Math.round(A.ps*100)+"%</b>"+(A.side===lead?" and the price agrees.":" against where price sits now — closer call.")+(A.grade==="A"||A.grade==="B"?" Setup looks good.":" No clean setup yet.")}
+  else tip="Waiting for a clean read.";
+  put(lma,'<div class="v2-ct"><b>⚡ LIVE MARKET ANALYSIS</b><span>'+c+' · LIVE</span></div>'+
+   '<div class="v2-pulse"><div style="text-align:center">'+GAUGE(A.bull)+'<div class="v2-k" style="margin-top:-4px">MARKET PULSE</div></div><div><div class="v2-big '+lc+'">'+lbl+'</div><div class="v2-k" style="margin-top:3px">Candle read: <b class="'+cc+'">'+cr+(A.cd&&A.n>=3?" "+(A.cd==="UP"?"▲":"▼"):"")+'</b></div><div class="v2-bars'+(A.cd==="DOWN"?" r":"")+'" style="width:150px">'+Array.from({length:5},(_,i)=>'<i class="'+(i<(A.cd?A.cs:0)?"on":"")+'"></i>').join("")+'</div><div class="v2-k" style="margin-top:4px">'+A.g+' green · '+A.r+' red '+(A.n?"(last "+A.n+" 1-min)":"")+'</div></div></div>'+
+   '<div class="v2-g3"><div class="v2-t"><span class="ic">🏅</span><div class="v2-k">SETUP</div><div class="v">'+A.grade+'</div><div class="v2-bars">'+Array.from({length:5},(_,i)=>'<i class="'+(i<gb?"on":"")+'"></i>').join("")+'</div></div>'+
+   '<div class="v2-t"><span class="ic">🎯</span><div class="v2-k">TARGET GAP</div><div class="v '+(A.gap>=0?"v2-up":"v2-dn")+'">'+(A.gap>=0?"+":"")+A.gap.toFixed(2)+'%</div>'+spark(hist(c+"g"),A.gap>=0?"#1fffa0":"#ff2d55")+'</div>'+
+   '<div class="v2-t"><span class="ic">👑</span><div class="v2-k">CONFIDENCE</div><div class="v">'+(A.ps!=null?Math.round(A.ps*100)+"%":"--")+'</div>'+spark(hist(c+"p"),"#38e1ff")+'</div></div>'+
+   '<div class="v2-sect">INDICATORS · 1-MIN</div>'+chip(A.price>=A.e9,"EMA 9")+chip(A.price>=A.e21,"EMA 21")+chip(A.vwap==null?null:A.price>=A.vwap,"VWAP")+chip(A.mUp,"MACD")+chip(fl==null?null:fl==="BUY"?true:fl==="SELL"?false:null,"FLOW "+(fl||"--"))+chip(A.vr==null?null:A.vr>=1,"VOL "+(A.vr==null?"--":A.vr.toFixed(1)+"×"))+chip(A.trUp,A.trUp?"UPTREND":"DOWNTREND")+
+   '<div class="v2-say"><div class="av">'+AV()+'</div><div><b>OSHI:</b> '+tip+'</div></div>'+
+   '<p class="v2-k" style="font-size:10px;margin-top:8px;opacity:.75">Read-out from live candles — it describes the market, it doesn\'t change Oshi\'s calls.</p>')}
+ // Oshi tab: signal + checklist
+ const S=$("v2Sig"),K=$("v2Chk");if(S&&K){const ca=call(c),B=A||{};
+  const side=ca?ca.side:B.side,ps=ca?ca.p:B.ps;
+  put(S,'<div class="v2-sig"><div><div class="v2-k">'+(ca?"CURRENT CALL":"LEANING")+' · '+c+'</div><div class="v2-big '+(side==="UP"?"v2-up":side==="DOWN"?"v2-dn":"")+'" style="font-size:34px">'+(side?(side==="UP"?"⬆ UP":"⬇ DOWN"):"—")+'</div><div class="v2-k" style="margin-top:4px">'+(ca?"Called at "+ca.ask+"¢":"No call yet")+(B.left>0?" · "+Math.floor(B.left/60)+":"+String(Math.floor(B.left%60)).padStart(2,"0")+" left":"")+'</div></div>'+RING(ps||0,side==="DOWN"?"#ff2d55":"#1fffa0",ps!=null?Math.round(ps*100)+"%":"--","SURE",92)+'</div>'+
+   '<div class="v2-say"><div class="av">'+AV()+'</div><div><b>OSHI\'S INSIGHT:</b> '+(A?(lma.querySelector(".v2-say div:last-child")||{}).innerHTML.replace(/^<b>OSHI:<\/b> /,""):"Waiting for a clean read.")+'</div></div>');
+  if(A&&A.side){const L=(typeof CLOUD!=="undefined"&&CLOUD.on&&CLOUD.last)?CLOUD.last[c]:null;const sd=A.side||"UP",isU=sd==="UP";
+   const items=[["Trend",isU===A.trUp],["Momentum",A.cd?A.cd===sd:null],["Order flow",A.fl==null?null:(isU?A.fl>=0:A.fl<=0)],["Volatility",A.vr==null?null:A.vr<3],["Probability",A.ps!=null&&A.ps>=.6],["Price & edge",A.edge!=null&&A.edge>=.08&&A.ask>=40&&A.ask<=74]];
+   const pass=items.filter(x=>x[1]).length,vals=items.map(x=>x[1]==null?.5:x[1]?.92:.3),pt=(v,i)=>{const a=-Math.PI/2+i*Math.PI/3;return (52*v*Math.cos(a)).toFixed(1)+","+(52*v*Math.sin(a)).toFixed(1)};
+   put(K,'<div class="v2-ct"><b>🧠 HER CHECKLIST · '+sd+'</b><span>'+pass+' OF 6 PASS</span></div><div class="v2-chk"><svg width="132" height="124" viewBox="0 0 132 124"><g transform="translate(66,64)">'+[1,.66,.33].map(s=>'<polygon points="'+[0,1,2,3,4,5].map(i=>pt(s,i)).join(" ")+'" fill="none" stroke="rgba(155,92,255,.3)"/>').join("")+'<polygon points="'+vals.map(pt).join(" ")+'" fill="rgba(31,255,160,.22)" stroke="#1fffa0" stroke-width="2"/></g></svg>'+
+    '<ul>'+items.map(([t,ok])=>'<li>'+(ok==null?"⚪":ok?"✅":"⚠️")+" "+t+'</li>').join("")+'</ul></div>'+(L&&L.why?'<p class="v2-k" style="font-size:11px;margin-top:6px">Now: '+String(L.why).slice(0,110)+'</p>':''))}
+  else put(K,'<div class="v2-ct"><b>🧠 HER CHECKLIST</b></div><p class="v2-k" style="font-size:12px">Reading '+c+'…</p>')}
+}
+setInterval(()=>{try{draw()}catch(e){}},1000);addEventListener("oshi:q",()=>{try{draw()}catch(e){}});
+setTimeout(()=>{try{draw()}catch(e){}},300);
+})();
+
+
+// ---------- 🚦 5.0.1: reversal light v2 — "room to the target" (measured on 2,400 real Kalshi rounds) ----------
+(function(){
+const $=i=>document.getElementById(i);
+const css=`.v2rev{display:none}body.aurora.glow .v2rev,html.ox .v2rev{display:block}
+.v2rev{border-radius:20px;padding:13px 15px;margin-bottom:14px;border:1.5px solid #333;background:rgba(10,8,24,.85)}
+.v2rev .t{display:flex;align-items:center;gap:10px}.v2rev .l{width:16px;height:16px;border-radius:50%;flex:none}
+.v2rev b{font:900 15px Inter,sans-serif;color:#fff}.v2rev .p{margin-left:auto;font:900 22px "Space Grotesk",Inter,sans-serif}
+.v2rev .d{font:600 12px/1.45 Inter,sans-serif;color:#c9c6e6;margin-top:6px}
+.v2rev .rm{height:6px;border-radius:3px;background:#222;margin-top:9px;overflow:hidden}.v2rev .rm i{display:block;height:100%;border-radius:3px}
+.v2rev .ed{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}.v2rev .ed span{font:800 11.5px Inter,sans-serif;padding:5px 9px;border-radius:999px;border:1px solid #333;color:#ddd}
+.v2rev .ed .ok{border-color:rgba(31,255,160,.6);color:#1fffa0}.v2rev .ed .no{border-color:rgba(255,45,85,.6);color:#ff6b85}
+.v2rev .al{margin-top:9px;padding:8px 10px;border-radius:12px;background:rgba(255,45,85,.12);border:1px solid rgba(255,45,85,.5);font:800 12.5px Inter,sans-serif;color:#ffb3c1}
+.v2rev.g{border-color:rgba(31,255,160,.6)}.v2rev.g .l,.v2rev.g .rm i{background:#1fffa0;box-shadow:0 0 12px #1fffa0}.v2rev.g .p{color:#1fffa0}
+.v2rev.y{border-color:rgba(255,200,61,.6)}.v2rev.y .l,.v2rev.y .rm i{background:#ffc83d;box-shadow:0 0 12px #ffc83d}.v2rev.y .p{color:#ffc83d}
+.v2rev.r{border-color:rgba(255,45,85,.7)}.v2rev.r .l,.v2rev.r .rm i{background:#ff2d55;box-shadow:0 0 12px #ff2d55}.v2rev.r .p{color:#ff2d55}
+.v2rev.r .l{animation:revp 1s infinite}@keyframes revp{50%{opacity:.35}}
+.v2rev.n .l{background:#666}`;
+const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
+const card=document.createElement("div");card.className="v2rev n";card.id="v2Rev";
+function place(){const duo=$("glDuo");if(duo&&duo.parentNode&&card.parentNode!==duo.parentNode)duo.parentNode.insertBefore(card,duo.nextSibling)}
+place();
+// how often the side leading NOW wins, by minutes left (rows) and "room" (cols).
+// room = gap to target ÷ (normal 1-min move × √minutes left). Checked on held-out rounds: off by ~2 pts on average.
+const ZB=[.25,.5,.75,1,1.5,2,3,1e9];
+const T=[[63,64,78,80,95,95,99,99],[57,69,78,84,90,94,98,99],[53,64,74,79,87,93,99,99],[53,66,71,78,87,91,95,99],[53,64,69,77,84,90,93,98],[54,61,69,72,79,87,89,89]];
+const rowFor=m=>m<1.5?0:m<2.5?1:m<4.5?2:m<6.5?3:m<9.5?4:5;
+const ROOM=["on the target","very little","little","some","decent","good","big","huge"];
+function read(c){const q=(typeof P!=="undefined"&&P[c])||{},now=Date.now()/1000,K=((typeof C!=="undefined"&&C[c]&&C[c][60])||[]);
+ if(!q.price||q.target==null||!q.closeAt)return null;
+ const tgt=q.target-(q.basis||0),left=q.closeAt-now,el=900-left;
+ if(el<90)return{early:true,left};
+ const cl=K.filter(k=>k.t+60<=now+1).slice(-31).map(k=>k.c);if(cl.length<8)return{early:true,left};
+ let s=0;for(let i=1;i<cl.length;i++)s+=Math.abs(cl[i]-cl[i-1]);const sig=s/(cl.length-1)||1e-9;
+ const mins=Math.max(left/60,.25),gap=q.price-tgt,z=Math.abs(gap)/(sig*Math.sqrt(mins)),lead=gap>=0?"UP":"DOWN";
+ let zi=0;while(z>=ZB[zi])zi++;const pct=T[rowFor(mins)][zi];
+ // how far price could swing in the time left, to tell the user in plain words
+ const swing=sig*Math.sqrt(mins);
+ return{lead,pct,z,zi,left,gap,swing,mins}}
+const lastAlert={};
+function price(c,side){const q=(typeof P!=="undefined"&&P[c])||{};let v=side==="UP"?q.yes:q.no;if(v==null||isNaN(+v))return null;return +v/100}
+const last={v:""};
+function draw(){if(!document.body.classList.contains("glow")&&!document.documentElement.classList.contains("ox"))return;place();
+ const c=typeof coin!=="undefined"?coin:"BTC",r=read(c),rv=(typeof RV!=="undefined"&&RV)||{},pos=(rv.pos||[]).find(x=>x.coin===c&&x.close>Date.now());
+ let cls="n",h;const dec=(typeof DEC!=="undefined"&&DEC[c])||2;
+ if(!r)h='<div class="t"><span class="l"></span><b>🚦 REVERSAL WATCH</b></div><div class="d">Reading '+c+'…</div>';
+ else if(r.early)h='<div class="t"><span class="l"></span><b>🚦 REVERSAL WATCH</b><span class="p" style="color:#888">—</span></div><div class="d">Warming up — first read about 90 seconds into the round.</div>';
+ else{const p=r.pct;const lbl=p<65?"FLIP DANGER":p<80?"SHAKY":p<93?"HOLDING":"SAFE";cls=p<65?"r":p<80?"y":"g";
+  const why=p<65?r.lead+" is barely ahead — the price is "+(r.zi===0?"sitting on":"right next to")+" the target. This is close to a coin flip.":
+   p<80?r.lead+" leads, but with "+ROOM[r.zi]+" room. One normal push can flip it.":
+   r.lead+" leads with "+ROOM[r.zi]+" room for the time left.";
+  const fm=v=>{const d=Math.max(dec,v>0?Math.min(8,2-Math.floor(Math.log10(v))):dec);return "$"+v.toFixed(d)};const sw=" Gap to target: "+fm(Math.abs(r.gap))+". A normal move in the time left: about ±"+fm(r.swing)+".";
+  // edge: Oshi's odds vs what Kalshi charges
+  const pu=price(c,r.lead),po=price(c,r.lead==="UP"?"DOWN":"UP");let ed="";
+  if(pu!=null){const e=Math.round(p-pu*100);ed+='<span class="'+(e>=5?"ok":"no")+'">BUY '+r.lead+' '+Math.round(pu*100)+'¢ · '+(e>=5?"EDGE +"+e+" ✅":"NO EDGE ❌")+'</span>'}
+  if(po!=null){const e=Math.round((100-p)-po*100);ed+='<span class="'+(e>=5?"ok":"no")+'">BUY '+(r.lead==="UP"?"DOWN":"UP")+' '+Math.round(po*100)+'¢ · '+(e>=5?"EDGE +"+e+" ✅":"NO EDGE ❌")+'</span>'}
+  let al="";
+  if(pos){const mine=pos.side===r.lead?p:100-p;
+   if(mine<65){al='<div class="al">⚠️ Your '+pos.side+' has about a '+mine+'% chance right now. '+(pos.side===r.lead?"It could flip — think about cashing out.":"It's behind.")+'</div>';
+    const k=c+pos.close;if(!lastAlert[k]&&pos.side===r.lead){lastAlert[k]=1;window.__revAlert=(window.__revAlert||0)+1;try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}if(typeof toast==="function")toast("⚠️ FLIP DANGER on your "+c+" "+pos.side+" — "+mine+"% now")}}
+   else al='<div class="d"><b style="font-size:12px">Your '+pos.side+': about '+mine+'% to win from here.</b></div>'}
+  h='<div class="t"><span class="l"></span><b>🚦 '+lbl+' · '+r.lead+' leads</b><span class="p">'+p+'%</span></div><div class="rm"><i style="width:'+Math.max(4,Math.min(100,(p-50)*2))+'%"></i></div><div class="d">'+why+sw+' In 2,400 past rounds, the leader in this spot won '+p+'%.</div>'+(ed?'<div class="ed">'+ed+'</div>':"")+al}
+ if(last.v!==cls+h){last.v=cls+h;card.className="v2rev "+cls;card.innerHTML=h}}
+setInterval(()=>{try{draw()}catch(e){}},1000);addEventListener("oshi:q",()=>{try{draw()}catch(e){}});
+window.__revRead=read;
+})();
+
+
+// ---------- 5.1.2: polish for the original look (only when the Classic look is on) ----------
+(function(){const C="body:not(.aurora) ";const st=document.createElement("style");st.textContent=
+C+"header.bar .who .mute{white-space:nowrap;font-size:10.5px!important}"+
+C+"header.bar h1{letter-spacing:.08em}"+
+C+"#heroChart div{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}"+
+C+"main.view :is(h2,h3,summary){letter-spacing:.04em!important;line-height:1.25}"+
+C+".v2-seg button{letter-spacing:.02em}"+
+C+".card,.panel{border-radius:18px}";
+document.head.appendChild(st)})();
+
+;(function(){/* 5.1.7: 🔥 Win streaks card on the Oshi tab + Classic look gets the same tidy sub-tabs as Glow */
+var K="body:not(.aurora) ";var st=document.createElement("style");st.textContent=
+K+"#brain [data-v2g]{display:none!important}"+K+"#brain[data-g=\"brain\"] [data-v2g=\"brain\"],"+K+"#brain[data-g=\"live\"] [data-v2g=\"live\"],"+K+"#brain[data-g=\"report\"] [data-v2g=\"report\"]{display:block!important}"+
+K+"#brain #v2Sig,"+K+"#brain #v2Chk{display:none!important}"+K+"#trade>.panel:not([data-keep]){display:none!important}"+K+"#trade.v2-more>.panel:not(#mytr){display:block!important}"+K+"#trade>.v2-more-b{display:block!important;width:100%;margin:4px 0 14px;padding:12px;border-radius:14px;border:1px dashed rgba(94,234,212,.45);background:rgba(0,0,0,.35);font:800 12.5px Inter,system-ui,sans-serif;color:#9be7f0}"+
+"#stkC .stk-now{display:flex;align-items:center;gap:14px;margin:6px 0 12px}#stkC .stk-big{font:900 44px/1 Inter,system-ui,sans-serif;background:linear-gradient(90deg,#ffb14a,#ff4fa3);-webkit-background-clip:text;background-clip:text;color:transparent}"+
+"#stkC .stk-sub{font-size:13px;opacity:.85;line-height:1.35}#stkC .stk-rec{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:900;background:linear-gradient(90deg,#ffd34a,#ff8a3d);color:#1a0d00}"+
+"#stkC .stk-g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}#stkC .stk-g div{padding:9px 6px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);text-align:center}#stkC .stk-g b{display:block;font-size:20px}#stkC .stk-g small{font-size:10.5px;opacity:.7}"+
+"#stkC .stk-r{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.06);font-size:12.5px}#stkC .stk-r i{display:block;height:7px;border-radius:9px;background:linear-gradient(90deg,#2ee6c9,#8b5cf6);margin-top:4px}#stkC .stk-r .d{opacity:.65;font-size:11px}";
+document.head.appendChild(st);
+var fmt=function(ts){try{return new Date(ts*1000).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}catch(e){return""}};
+var money=function(v){return(v>=0?"+$":"-$")+Math.abs(v).toFixed(2)};
+function card(){var br=document.getElementById("brain");if(!br)return null;var c=document.getElementById("stkC");if(c)return c;
+ c=document.createElement("div");c.className="panel";c.id="stkC";c.dataset.v2g="brain";
+ c.innerHTML='<div class="ph"><h2>🔥 Win streaks · since day one</h2><span class="pill" id="stkN">--</span></div><div id="stkB"><span class="mute">Loading her record…</span></div>';
+ var seg=br.querySelector(".v2-seg");if(seg&&seg.after)seg.after(c);else br.prepend(c);return c}
+function draw(s){var c=card();if(!c||!s)return;var b=document.getElementById("stkB"),nN=document.getElementById("stkN");
+ var best=s.best?s.best.n:0,nw=s.now||{n:0},rec=nw.n>0&&nw.n>=best;
+ if(nN)nN.textContent=(s.n||0)+" trades"+(s.first?" · since "+new Date(s.first*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");
+ var h='<div class="stk-now"><div class="stk-big">'+(nw.n>0?nw.n:"0")+'</div><div class="stk-sub">'+(nw.n>0?'<b>🔥 wins in a row right now</b><br>since '+fmt(nw.a)+' · '+money(nw.pnl):!s.n?'<b>No graded trades yet</b><br>her first win starts her first streak.':'<b>Streak reset</b><br>last result was a loss'+(nw.lose>1?' ('+nw.lose+' in a row)':'')+'. Next win starts a new one.')+(rec?'<br><span class="stk-rec">👑 HER BEST EVER</span>':'')+'</div></div>';
+ h+='<div class="stk-g"><div><b>'+best+'</b><small>best ever</small></div><div><b>'+(s.ten||0)+'</b><small>streaks of 10+</small></div><div><b>'+(s.lbest||0)+'</b><small>worst losing run</small></div></div>';
+ var top=s.top||[];if(top.length){h+='<div class="mute" style="font-size:11px;margin-bottom:2px">TOP STREAKS</div>';
+  top.slice(0,5).forEach(function(r,i){var live=nw.n>0&&r.a===nw.a;h+='<div class="stk-r"><span>'+["🥇","🥈","🥉","4","5"][i]+'</span><div><b>'+r.n+' wins</b>'+(live?' <span class="stk-rec" style="margin:0 0 0 4px">LIVE</span>':'')+'<div class="d">'+fmt(r.a)+' → '+fmt(r.b)+'</div><i style="width:'+Math.max(6,Math.round(r.n/Math.max(1,best)*100))+'%"></i></div><span style="color:#36e2a0;font-weight:800">'+money(r.pnl)+'</span></div>'})}
+ h+='<p class="note" style="text-align:left;margin-top:8px">Paper trades, cash-outs count as wins. Records are saved, so old streaks stay here after old trades roll off.</p>';
+ if(b)b.innerHTML=h}
+function load(){fetch("/api/streaks",{cache:"no-store"}).then(function(r){return r.json()}).then(function(s){if(s&&!s.error)draw(s)}).catch(function(){})}
+function boot(){var br=document.getElementById("brain");if(!br||!br.querySelector(".v2-seg"))return setTimeout(boot,400);card();load();setInterval(function(){if(!document.hidden)load()},60000);
+ var tr=document.getElementById("trade");if(tr)[].forEach.call(tr.querySelectorAll(":scope>.panel"),function(p){var t=(p.querySelector("h2,.ph,h3")||{textContent:p.textContent.slice(0,80)}).textContent;if(/armed|tap to (stop|arm)/i.test(p.textContent.slice(0,400))&&!/market details|chart read/i.test(t))p.dataset.keep="1"})}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){setTimeout(boot,300)});else setTimeout(boot,300);
+})();
+
+// 5.2.2: "Oshi's call" panel on the Trade tab: the call she actually made, live
+(function(){const s=document.getElementById("signal");if(!s)return;
+ const st=document.createElement("style");st.textContent=`
+#callCard{padding:14px 16px;margin-top:10px;border:1px solid rgba(34,211,238,.35)}
+#callCard .cl-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#callCard .cl-h b{font-family:var(--fh);font-weight:600;letter-spacing:.04em}
+.cl-row{margin-top:10px;padding:12px;border-radius:14px;background:#050d20;border:1px solid var(--line)}
+.cl-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cl-side{font-family:var(--fh);font-size:22px;font-weight:700}
+.cl-side.up{color:var(--up)}.cl-side.dn{color:var(--dn)}
+.cl-t{font-family:var(--fh);font-size:18px;font-variant-numeric:tabular-nums}
+.cl-m{font-size:12.5px;color:#cfe0fa;margin-top:4px}
+.cl-st{font-size:13px;font-weight:600;margin-top:6px}.cl-st.w{color:var(--up)}.cl-st.l{color:var(--dn)}
+.cl-bar{height:5px;border-radius:5px;background:#1b3463;overflow:hidden;margin-top:8px}
+.cl-bar i{display:block;height:100%;width:100%;transform-origin:left;background:linear-gradient(90deg,#2de0cf,#58c8ff);transition:transform 1s linear}`;
+ document.head.appendChild(st);
+ const d=document.createElement("div");d.className="card";d.id="callCard";s.before(d);
+ const f$=x=>x==null?"--":"$"+(+x).toLocaleString(undefined,{minimumFractionDigits:x<10?4:2,maximumFractionDigits:x<10?4:2});
+ const tn=o=>o.tier==="classic"?"⚪ Classic":"💙 Ultimate";
+ const sd=o=>o.side==="UP"?'<span class="cl-side up">'+o.coin+' ▲ UP</span>':'<span class="cl-side dn">'+o.coin+' ▼ DOWN</span>';
+ const tm=t=>t?new Date(t*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"";
+ const rl=o=>o.real?'<div class="cl-m" style="color:var(--up)">💵 Real money: in at '+Math.round(o.real.px*100)+'¢ ×'+o.real.n+' ($'+(+o.real.cost).toFixed(2)+')</div>':o.rw?'<div class="cl-m" style="color:#ffc266">⏭ Real money skipped: '+String(o.rw).replace(/[<>&]/g,"")+'</div>':"";
+ const fr=()=>{try{const db=DB,d0=new Date();d0.setHours(0,0,0,0);const t0=d0/1000,x=[...(db.trades||[]),...(db.open||[])].filter(o=>o&&!o.test&&o.ts>=t0&&(o.real||o.rw));if(!x.length)return"";const n=x.filter(o=>o.real).length;return'<div class="cl-m mute" style="margin-top:8px">Today real money got into <b>'+n+' of '+x.length+'</b> of her calls.</div>'}catch(e){return""}};
+ let last="";
+ function draw(){try{const now=Date.now()/1000,db=typeof DB!=="undefined"&&DB?DB:{open:[],trades:[]};
+  const op=(db.open||[]).filter(o=>o&&o.coin&&!o.test&&o.closeAt>now).sort((a,b)=>b.ts-a.ts);
+  let pill,body;
+  if(op.length){pill='<span class="pill">🟢 LIVE CALL'+(op.length>1?"S · "+op.length:"")+'</span>';
+   body=op.map(o=>{const q=typeof P!=="undefined"&&P[o.coin]||{},px=q.price,left=Math.max(0,o.closeAt-now),diff=px!=null&&o.target!=null?px-o.target:null;
+    const win=diff==null?null:o.side==="UP"?diff>=0:diff<0;
+    const pay=o.n!=null&&o.ask!=null?o.n*(1-o.ask/100):null;
+    return '<div class="cl-row"><div class="cl-top">'+sd(o)+'<span class="cl-t">'+Math.floor(left/60)+":"+String(Math.floor(left%60)).padStart(2,"0")+'</span></div>'+
+     '<div class="cl-m">Bought at <b>'+o.ask+'¢</b>'+(o.n?" ×"+o.n:"")+(o.p!=null?" · "+Math.round(o.p*100)+"% sure":"")+" · "+tn(o)+" · called "+tm(o.ts)+'</div>'+
+     '<div class="cl-m">Target '+f$(o.target)+' · now '+f$(px)+(diff!=null?' ('+(diff>=0?"▲ ":"▼ ")+f$(Math.abs(diff))+(diff>=0?" above":" below")+')':"")+'</div>'+
+     (win==null?"":'<div class="cl-st '+(win?"w":"l")+'">'+(win?"✅ Winning right now"+(pay!=null?" · pays +$"+pay.toFixed(2):""):"❌ Losing right now · needs price "+(o.side==="UP"?"above":"below")+" target")+'</div>')+
+     rl(o)+'<div class="cl-bar"><i style="transform:scaleX('+(left/900).toFixed(4)+')"></i></div></div>'}).join("")+fr()}
+  else{const t=(db.trades||[]).filter(x=>x&&x.coin&&!x.test).slice(-1)[0];
+   if(t){const res=t.sold?"💰 CASHED":t.won?"✅ WON":"❌ LOST";pill='<span class="pill">🔎 WATCHING</span>';
+    body='<div class="cl-row"><div class="cl-top">'+sd(t)+'<span class="cl-st '+(t.won||t.sold?"w":"l")+'" style="margin:0">'+res+(t.pnl!=null?" "+(t.pnl>=0?"+":"-")+"$"+Math.abs(t.pnl).toFixed(2):"")+'</span></div>'+
+     '<div class="cl-m">Last call · bought at <b>'+t.ask+'¢</b>'+(t.p!=null?" · "+Math.round(t.p*100)+"% sure":"")+" · "+tn(t)+" · "+tm(t.ts||t.t)+'</div>'+
+     rl(t)+'<div class="cl-m mute">No live call right now. The next one shows here the second she makes it.</div></div>'+fr()}
+   else{pill='<span class="pill">🔎 WATCHING</span>';body='<div class="cl-m mute" style="margin-top:8px">No call yet. The moment Oshi makes one, it shows here.</div>'}}
+  const h='<div class="cl-h"><b>📣 Oshi\'s call</b>'+pill+'</div>'+body;if(h!==last){d.innerHTML=h;last=h}}catch(e){}}
+ draw();setInterval(draw,1000);addEventListener("oshi:q",draw)})();
+
+// 5.2.1: desktop layout (screens 1100px+ only; the phone layout is unchanged)
+try{const st=document.createElement("style");st.id="oshiDesk";st.textContent="@media (min-width:1100px){\nbody{max-width:none!important;padding:0 32px 36px 140px!important}\nbody::before{display:none}\nheader.bar{position:sticky;top:0;z-index:6;max-width:none!important;margin:0 -32px 20px -32px!important;padding:14px 32px!important;background:rgba(5,7,12,.94)!important;border-bottom:1px solid var(--line)}\nmain.view{max-width:1720px;margin-left:auto;margin-right:auto}\nnav{left:0!important;top:0!important;bottom:0!important;right:auto!important;transform:none!important;width:112px!important;max-width:none!important;padding:0!important;background:#05070c!important;border-right:1px solid var(--line);display:flex!important;align-items:stretch}\nnav>div{flex-direction:column!important;justify-content:center;width:100%!important;height:100%;gap:10px!important;padding:20px 12px!important;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}\nnav button{width:100%!important;flex:none!important;padding:14px 0!important;border-radius:14px!important}\nnav button:not(.on):hover{background:rgba(255,255,255,.06)!important}\nbutton,a,.tile,[data-v],[data-t]{cursor:pointer}\n.deck.dk2{display:grid!important;grid-template-columns:minmax(0,1fr) 460px;gap:20px;align-items:start}\n.dkL{position:sticky;top:84px;display:flex;flex-direction:column;gap:14px;min-width:0}\n.dkR{display:flex;flex-direction:column;gap:14px;min-width:0}\n.dkL>*,.dkR>*{margin:0!important;width:auto!important;max-width:none!important}\n.dkL #hero #tv{height:max(380px,calc(100vh - 520px))!important}\n#results.view.on,#brain.view.on,#settings.view.on{column-count:2;column-gap:22px}\n#results.view.on>*,#brain.view.on>*,#settings.view.on>*{break-inside:avoid;-webkit-column-break-inside:avoid}\n#brain.view.on>.v2-seg,#results.view.on>.v2-seg,.view.on>.ph:first-child{column-span:all}\n#practice.view.on{max-width:1180px}\n#brain.view.on[data-g=\"live\"],#livefeed.view.on{column-count:1;max-width:1000px}\n#toast{left:calc(50% + 56px)}\n}\n";document.head.appendChild(st)}catch(e){}
+// desktop: chart column (sticky) + side column; undone automatically below 1100px
+(function(){const mq=matchMedia("(min-width:1100px)");let L=null,R=null,home=[];
+ function on(){const tr=document.getElementById("trade"),deck=tr&&tr.querySelector(".deck");if(!deck||L)return;
+  home=[...deck.children].map(n=>[n,deck]).concat([...tr.children].filter(x=>x!==deck).map(n=>[n,tr]));
+  L=document.createElement("div");L.className="dkL";R=document.createElement("div");R.className="dkR";
+  ["score","rail","hero"].forEach(id=>{const n=document.getElementById(id);if(n&&n.parentNode===deck)L.appendChild(n)});
+  [...deck.children].forEach(n=>R.appendChild(n));[...tr.children].filter(x=>x!==deck).forEach(n=>R.appendChild(n));
+  deck.appendChild(L);deck.appendChild(R);deck.classList.add("dk2")}
+ function off(){if(!L)return;for(const[n,p]of home)p.appendChild(n);L.remove();R.remove();L=R=null;const d=document.querySelector("#trade .deck");if(d)d.classList.remove("dk2")}
+ const go2=()=>{try{mq.matches?on():off()}catch(e){}};
+ try{mq.addEventListener("change",go2)}catch(e){try{mq.addListener(go2)}catch(z){}}
+ if(document.readyState==="loading")addEventListener("DOMContentLoaded",()=>setTimeout(go2,0));else setTimeout(go2,0)})();
+
+
+// 5.2.4: Clean look (always last in <head> so it wins) + plain words for "Which calls"
+(function(){const st=document.createElement("style");st.id="oshiClean";st.textContent="/* 5.2.4 Clean look: one readable font, calm colors, plain case, bigger text */\n:root{--bg:#07090d;--bg2:#0c1017;--card:#10151e;--card2:#0d1219;--line:#1e2633;--ink:#f2f5f9;--mute:#9aa7b8;--teal:#3dd9c6;--sky:#6cb8ff;--up:#34d399;--dn:#ff5a7a;--gold:#3dd9c6;--em:#3dd9c6;--fh:\"Inter\",system-ui,-apple-system,sans-serif}\nhtml body,html body *:not(svg):not(path){font-family:\"Inter\",system-ui,-apple-system,\"Segoe UI\",sans-serif!important;letter-spacing:normal!important}\nhtml body{background:#07090d!important;font-size:15px;font-weight:500;color:var(--ink)}\nbody::before,body::after{display:none!important}\nh1,h2,h3,.ph,.ph h2,.sect,.btn,.pill,.seg button,nav button,.toast,.pl-lb,.sc-main small,.v-lb,.t-h b,.cb-tail,.gl-go,.lv-big,.apex-tile small,.apex-conf span,.sc-rank,.sg-h b,.cl-h b,[class*=\"gl-\"] b{text-transform:none!important}\nhtml body *{text-shadow:none!important}\n.panel,.card{background:#10151e!important;border:1px solid #1e2633!important;border-radius:18px!important;box-shadow:none!important}\n.panel::before,.panel::after,.card::before,.card::after{display:none!important}\n.ph h2,.sg-h b,.cl-h b{font-size:16px!important;font-weight:700!important;color:#f2f5f9!important}\n.sect{font-size:13px!important;font-weight:700!important;color:var(--mute)!important}\n.mute,small{color:#9aa7b8!important}\np,.mute{line-height:1.5}\n.btn{font-weight:700!important;font-size:14px!important;border-radius:12px!important;box-shadow:none!important;background:#151c27!important;border:1px solid #2a3546!important;color:#e8eef6!important}\n.btn.r{color:#ff8aa0!important;border-color:#5a2633!important;background:#1d1218!important}\n#tlUp{color:#6ee7b7!important;border-color:#1f5c48!important;background:#0f1d18!important}\n#tlDn{color:#ff8aa0!important;border-color:#5a2633!important;background:#1d1218!important}\n.pill{font-weight:700!important;font-size:12px!important;background:#151c27!important;border:1px solid #2a3546!important;color:#cfd8e3!important;box-shadow:none!important}\n.seg{background:#0b0f15!important;border:1px solid #1e2633!important;box-shadow:none!important}\n.seg button{font-weight:600!important;font-size:13px!important;color:#9aa7b8!important;box-shadow:none!important}\n.seg button.on{background:#1f2a3a!important;color:#fff!important}\nnav>div{background:rgba(13,17,24,.96)!important;border:1px solid #1e2633!important;box-shadow:0 8px 24px #0008!important}\nnav button{font-weight:600!important;font-size:11px!important;color:#8b97a8!important;background:none!important;box-shadow:none!important}\nnav button.on{background:#1f2a3a!important;color:#fff!important}\nheader.bar,header{background:transparent}\n.up{color:var(--up)!important}.dn{color:var(--dn)!important}\n.toast{background:#f2f5f9!important;color:#07090d!important;font-weight:700!important;box-shadow:0 8px 24px #0009!important}\n.inp,.rin,input,select{background:#0b0f15!important;border:1px solid #2a3546!important;color:#f2f5f9!important;border-radius:10px!important;box-shadow:none!important}\n.row{border-color:#1a212c!important}\n.cl-row,.sg-why{background:#0b0f15!important;border-color:#1e2633!important}\n/* the one real-money filter is \"Which calls\"; the old Classic-only switches are retired */\ndiv:has(>#snipe),div:has(>#snipe)+p,#bestlock,#calmtog,#bestinfo{display:none!important}\nsection.score,#score{background:#10151e!important;border:1px solid #1e2633!important;box-shadow:none!important}\n#score::before,#score::after{display:none!important}\n.tile{background:#10151e!important;border:1px solid #1e2633!important;box-shadow:none!important}\n.tile.on{border-color:#3dd9c6!important}\n.tile::before,.tile::after{display:none!important}\n#score .sc-pnl,#score [class*=\"pnl\"]{-webkit-text-fill-color:currentColor!important;background:none!important;color:#f2f5f9!important}\n.plock{background:#10151e!important;border:1px solid #1e2633!important;box-shadow:none!important}\n.plock::before,.plock::after{display:none!important}\nhtml body .rin,html body .inp,html body input,html body select{box-shadow:none!important;filter:none!important}\n";
+ const last=()=>{try{document.head.appendChild(st)}catch(e){}};last();addEventListener("DOMContentLoaded",last);addEventListener("load",()=>{last();setTimeout(last,1500)});
+ const W={mirror:"Real money buys every paper call the moment Oshi makes it and sells the moment paper cashes out. Same coins, same hours, no extra filters, no arena copies. Size follows your $ per trade.",edge:"Real money takes any Ultimate or Classic call worth 12¢+ more than it costs after fees. Her strongest group: 83% won, best profit per trade, steady across both halves of her record.",
+  plus:"Real money takes Ultimate calls only. Good, but her record shows Best edge made more per trade.",
+  classic:"Real money takes Classic calls only.",both:"Real money takes every Ultimate and Classic call (weekday daytime).",
+  all:"Real money takes every call, any hour, weekends too. Most trades, most risk.",manual:"Real money only buys when you tap BUY UP / BUY DOWN."};
+ const upd=()=>{const s=document.getElementById("rtiers"),p=document.getElementById("rtiersInfo");if(s&&p){const t=W[s.value]||"";if(p.textContent!==t)p.textContent=t}};
+ document.addEventListener("change",e=>{if(e.target&&e.target.id==="rtiers")upd()});setInterval(upd,1000);upd()})();
+
+
+// 5.2.25: Oshi 6 "Midnight" look + speed (chart draws only when on screen and something changed)
+(function(){const st=document.createElement("style");st.id="oshi6";st.textContent="/* ===== 5.2.25 \u00b7 Oshi 6 \"Midnight\" look \u2014 one layer on top, last in <head> so it wins ===== */\n:root{--bg:#05070b;--bg2:#0a0d13;--card:#0e1219;--card2:#0b0f15;--line:#1a2130;--ink:#f4f7fb;--mute:#8d97a8;--teal:#2fe6c8;--sky:#7aa8ff;--vio:#8b7bff;--up:#2fe089;--dn:#ff4f74;--gold:#2fe6c8;--em:#2fe6c8;\n --acc:linear-gradient(135deg,#2fe6c8 0%,#5aa8ff 55%,#8b7bff 100%);--r:20px}\nhtml body{background:radial-gradient(900px 420px at 50% -220px,#1a2b4a55,#0000 70%),#05070b!important;font-size:15px;font-weight:500;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}\n/* header */\nheader.bar,.bar{padding:14px 2px 10px!important}\n.who h1{font-size:23px!important;font-weight:800!important;letter-spacing:-.02em!important;background:var(--acc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}\n.pill.ver{background:#0e1219!important;border:1px solid #1a2130!important;color:#8d97a8!important;font-weight:600!important}\n/* cards */\n.panel,.card,section.score,#score,.tile,.plock{background:linear-gradient(180deg,#10151e 0%,#0c1017 100%)!important;border:1px solid #1a2130!important;border-radius:var(--r)!important;box-shadow:inset 0 1px 0 #ffffff0a,0 10px 30px -18px #000c!important}\n.panel{margin-top:14px!important;padding:16px!important}\n.ph h2,.sg-h b,.cl-h b{font-size:16px!important;font-weight:750!important;letter-spacing:-.01em!important;color:#f4f7fb!important}\n.ph{margin-bottom:12px!important}\n.sect{font-size:12px!important;font-weight:700!important;letter-spacing:.06em!important;text-transform:uppercase!important;color:#6f7a8c!important}\n.mute,small{color:#8d97a8!important}\n/* big numbers */\n.n,.price .n,#score .sc-pnl,[class*=\"big\"]{font-weight:800!important;letter-spacing:-.02em!important;font-variant-numeric:tabular-nums}\n.timer .n{color:#2fe6c8!important}\n/* coin tiles */\n.tile{border-radius:16px!important}\n.tile.on{border-color:transparent!important;background:linear-gradient(#0e1219,#0e1219) padding-box,var(--acc) border-box!important;border:1.5px solid transparent!important}\n/* buttons */\n.btn{border-radius:14px!important;font-weight:700!important;background:#141a24!important;border:1px solid #243046!important;color:#eef3f9!important;transition:transform .08s ease,background .15s ease}\n.btn:active,.seg button:active,nav button:active{transform:scale(.97)}\n.btn.r{color:#ff8ca3!important;border-color:#4a1f2b!important;background:#1a0f15!important}\n#tlUp{color:#7cf2bb!important;border-color:#1c5a42!important;background:linear-gradient(180deg,#10261d,#0c1a15)!important}\n#tlDn{color:#ff8ca3!important;border-color:#5a2232!important;background:linear-gradient(180deg,#271018,#1a0c11)!important}\n/* pills + chips */\n.pill{border-radius:999px!important;background:#121823!important;border:1px solid #222c3d!important;color:#cdd6e2!important;font-weight:650!important}\n.pill.r{background:#24101a!important;border-color:#5a2232!important;color:#ff8ca3!important}\n.chip{background:#0b0f15!important;border:1px solid #1a2130!important;border-radius:12px!important}\n/* segmented controls */\n.seg{background:#080b10!important;border:1px solid #1a2130!important;border-radius:14px!important;padding:3px!important}\n.seg button{border-radius:11px!important;color:#8d97a8!important;font-weight:600!important}\n.seg button.on{background:#1b2333!important;color:#fff!important;box-shadow:inset 0 0 0 1px #2c3850,0 2px 8px -2px #000a!important}\n/* bottom bar: solid (no blur = smoother scrolling), active tab gets the accent */\nnav{background:linear-gradient(#05070b00,#05070b 40%)!important}\nnav>div{background:#0c1017f7!important;border:1px solid #1a2130!important;border-radius:22px!important;box-shadow:0 12px 30px -8px #000d!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\nnav button{color:#7d8798!important;font-weight:600!important;border-radius:16px!important}\nnav button.on{color:#05070b!important;background:var(--acc)!important;box-shadow:0 6px 18px -6px #2fe6c899!important}\n/* inputs */\n.inp,.rin,input,select{background:#080b10!important;border:1px solid #243046!important;border-radius:12px!important}\n.row{border-color:#151b26!important}\n.cl-row,.sg-why{background:#0a0d13!important;border-color:#1a2130!important;border-radius:14px!important}\n.toast{border-radius:14px!important}\n.up{color:var(--up)!important}.dn{color:var(--dn)!important}\n/* charts sit on the card */\ncanvas{background:#070a0f!important;border-radius:14px!important}\n/* ---- speed: skip drawing cards that are off screen; no glow animations ---- */\n.panel:not(:has(canvas)):not(:has(.tv-lightweight-charts)):not(:has(table)){content-visibility:auto;contain-intrinsic-size:auto 360px}\n@keyframes cbp{50%{opacity:.75}}@keyframes oshiBeat{50%{opacity:.8}}@keyframes breathe{50%{opacity:.7}}@keyframes slide{to{opacity:.9}}\nhtml body *{scroll-behavior:auto}\n.sc-fire,.dot{animation:none!important}\n";
+ const last=()=>{try{document.head.appendChild(st)}catch(e){}};last();addEventListener("DOMContentLoaded",last);addEventListener("load",()=>{last();setTimeout(last,1500);setTimeout(last,4000)});
+ const ver=()=>{for(const e of document.querySelectorAll(".pill.ver")){const t="v"+(window.OSHI_BUILD||"");if(e.firstChild&&e.firstChild.nodeType===3){if(e.firstChild.nodeValue!==t)e.firstChild.nodeValue=t}else if(e.textContent!==t)e.textContent=t}};
+ let io=null;const watch=()=>{try{if(io||typeof CHT==="undefined"||!CHT.c||!CHT.c.chartElement)return;const el=CHT.c.chartElement();if(!el||!window.IntersectionObserver)return;io=new IntersectionObserver(es=>{for(const e of es)window.__chV=e.isIntersecting},{rootMargin:"120px"});io.observe(el)}catch(e){}};
+ addEventListener("load",()=>{ver();watch();setTimeout(()=>{ver();watch()},2000)});setInterval(()=>{ver();watch()},3000);
+ addEventListener("change",e=>{if(e.target&&e.target.id==="rtiers"&&e.target.value==="all"){const p=document.getElementById("rtiersInfo");if(p)setTimeout(()=>{p.textContent="Real money takes every call, any hour, weekends too, plus the arena copies. Most trades: keep $ per trade small and a daily loss limit on."},50)}});
+})();
+
+/* ===== PRO53 ===== */

@@ -1,0 +1,582 @@
+ settle(o,k.reduce((a,x)=>a+x.c,0)/k.length+(P[o.coin].basis||0));const t=DB.trades[DB.trades.length-1];if(t&&tid(t)===tid(o)){t.graded="estimate";save()}return true}
+// ===== chart: TradingView Lightweight Charts =====
+// One price everywhere: the Kalshi index estimate (Coinbase + its gap to the median of Kraken, Bitstamp and Gemini).
+// Candles, the target line, the header price and Oshi's model all use this same number.
+const V={rs:[0,0],rt:[0,0],trend:null};
+const CHT={c:null,s:{},key:"",n:0,lt:0,full:0,last:0,pl:{},mk:"",lg:0,art:false,showSR:true,hist:{},own:{},live:{},fz:{},dirty:0,trs:""};
+function haOf(a){let po=null,pc=null;return a.map(k=>{const c=(k.o+k.h+k.l+k.c)/4,o=po==null?(k.o+k.c)/2:(po+pc)/2;po=o;pc=c;return{...k,o,c,h:Math.max(k.h,o,c),l:Math.min(k.l,o,c)}})}
+// Steady candles: finished candles are kept once (Coinbase's 1-minute history is merged in only while it can still be
+// finishing, never for the candle we are building live), and the live candle is built from every live price.
+// This stops the last candle from jumping each time the history reloads.
+function chBars(){const q=P[coin],a=C[coin][tf];if(!a.length||!q.price)return[];
+ const key=coin+"|"+tf,bs=0,p=q.price,cur=Math.floor(Date.now()/1000/tf)*tf;
+ const H=CHT.hist[key]||(CHT.hist[key]=new Map()),own=CHT.own[key]||(CHT.own[key]=new Set());
+ const fz=CHT.fz[key]||(CHT.fz[key]=new Set());
+ // the newest history candle can carry the live price in its close (the server writes the live price into the last candle it gets),
+ // so for the last 2 candles the chart keeps its own live-built version; older candles are taken once Coinbase has settled them, then locked
+ for(const k of a){if(k.t>=cur||own.has(k.t)||fz.has(k.t))continue;const old=H.get(k.t);if(old&&k.t>cur-2*tf)continue;
+  const b0=old?old.bs:bs,nb={t:k.t,o:k.o+b0,h:Math.max(k.h,k.o,k.c)+b0,l:Math.min(k.l,k.o,k.c)+b0,c:k.c+b0,v:k.v||0,bs:b0};
+  if(!old||Math.abs(old.o-nb.o)+Math.abs(old.h-nb.h)+Math.abs(old.l-nb.l)+Math.abs(old.c-nb.c)>1e-9){H.set(k.t,nb);CHT.dirty=1}if(k.t<=cur-2*tf)fz.add(k.t)}
+ let L=CHT.live[key];
+ if(!L||L.t!==cur){if(L&&L.t<cur){H.set(L.t,{...L});if(L.full)own.add(L.t);CHT.dirty=1}
+  const ks=[...H.keys()].sort((x,y)=>x-y),pv=ks.length?H.get(ks[ks.length-1]):null,ck=a.find(k=>k.t===cur);
+  L=CHT.live[key]=ck?{t:cur,o:ck.o+bs,h:ck.h+bs,l:ck.l+bs,c:p,v:ck.v||0,full:!!L,bs}:{t:cur,o:pv?pv.c:p,h:p,l:p,c:p,v:0,full:!!L,bs}}
+ L.c=p;if(p>L.h)L.h=p;if(p<L.l)L.l=p;if(L.o>L.h)L.h=L.o;if(L.o<L.l)L.l=L.o;const lk=a[a.length-1];if(lk&&lk.t===cur&&lk.v>L.v)L.v=lk.v;
+ if(H.size>600){const ks=[...H.keys()].sort((x,y)=>x-y);for(let i=0;i<H.size-600;i++)H.delete(ks[i])}
+ const out=[...H.values()].sort((x,y)=>x.t-y.t);out.push({...L});return out}
+const chT=t=>new Date(t*1000).toLocaleTimeString([],tf<60?{hour:"numeric",minute:"2-digit",second:"2-digit"}:{hour:"numeric",minute:"2-digit"});
+// 4.0: every timeframe opens with its past candles — 5s/15s from Coinbase's last trades, 15m/1h from Coinbase candles
+const HL={};
+function hLoad(c,g){const k=c+"|"+g;if(HL[k]&&Date.now()-HL[k]<(g<60?20000:60000))return;HL[k]=Date.now();
+ if(g<60){fetch("/api/ticks?coin="+c,{cache:"no-store"}).then(r=>r.json()).then(T=>{if(!Array.isArray(T)||!T.length)return;const m=new Map();
+   for(const [t,p,s] of T){const b=Math.floor(t/g)*g;let x=m.get(b);if(!x){x={t:b,o:p,h:p,l:p,c:p,v:s};m.set(b,x)}else{x.h=Math.max(x.h,p);x.l=Math.min(x.l,p);x.c=p;x.v+=s}}
+   const a=C[c][g],first=a.length?a[0].t:Infinity;for(const x of a)m.set(x.t,x);C[c][g]=[...m.values()].sort((x,y)=>x.t-y.t).slice(-700);CHT.dirty=1}).catch(()=>{});return}
+ if(g===60)return;
+ fetch("/api/candles?coin="+c+"&g="+g,{cache:"no-store"}).then(r=>r.json()).then(J=>{if(!Array.isArray(J)||!J.length)return;const cur=Math.floor(Date.now()/1000/g)*g,m=new Map((C[c][g]||[]).map(k=>[k.t,k]));
+   for(const x of J)if(x.t<cur||!m.has(x.t))m.set(x.t,{t:x.t,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v||0});C[c][g]=[...m.values()].sort((x,y)=>x.t-y.t).slice(-400);CHT.dirty=1}).catch(()=>{})}
+setInterval(()=>{if(!document.hidden&&tf!==60)hLoad(coin,tf)},5000);
+function chInit(){const el=$("#tv");if(!el)return;
+ if(!window.LightweightCharts){el.innerHTML='<p class="mute" style="padding:20px">The chart library did not load. Check your connection and reload.</p>';return}
+ CHT.c=LightweightCharts.createChart(el,{width:el.clientWidth||360,height:el.clientHeight||340,
+  layout:{background:{type:"solid",color:"transparent"},textColor:"#7f9cc8",fontFamily:"Nunito, system-ui, sans-serif",fontSize:11},
+  grid:{vertLines:{color:"#0e2347"},horzLines:{color:"#102a52"}},
+  rightPriceScale:{borderColor:"#16305a",scaleMargins:{top:.1,bottom:.2},minimumWidth:78,entireTextOnly:true},
+  timeScale:{borderColor:"#16305a",timeVisible:true,secondsVisible:false,rightOffset:5,barSpacing:9,minBarSpacing:3,tickMarkFormatter:t=>chT(t)},
+  crosshair:{mode:0,vertLine:{color:"rgba(255,255,255,.45)",labelBackgroundColor:"#1d8cff"},horzLine:{color:"rgba(255,255,255,.45)",labelBackgroundColor:"#1d8cff"}},
+  localization:{locale:"en-US",timeFormatter:t=>chT(t)},kineticScroll:{touch:true,mouse:false}});
+ const asp=o=>{const r=o(),t=(P[coin].target==null?null:P[coin].target-(P[coin].basis||0)),pp=P[coin].price;if(r&&t!=null&&pp&&Math.abs(t-pp)<pp*.012){r.priceRange.minValue=Math.min(r.priceRange.minValue,t);r.priceRange.maxValue=Math.max(r.priceRange.maxValue,t)}return r};
+ CHT.s.k=CHT.c.addCandlestickSeries({autoscaleInfoProvider:asp,borderVisible:false,priceLineVisible:false,lastValueVisible:false});// the live price gets its own line below, so Heikin Ashi never shows an averaged price on the axis
+ CHT.s.e=CHT.c.addLineSeries({color:"rgba(88,200,255,.85)",lineWidth:2,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});
+ CHT.s.v=CHT.c.addHistogramSeries({priceFormat:{type:"volume"},priceScaleId:"vol",lastValueVisible:false,priceLineVisible:false});
+ CHT.c.priceScale("vol").applyOptions({scaleMargins:{top:.86,bottom:0}});
+ CHT.s.tr=CHT.c.addLineSeries({color:"rgba(62,232,154,.95)",lineWidth:2,lineStyle:2,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});
+ CHT.c.subscribeCrosshairMove(p=>{CHT.cross=p&&p.time&&p.seriesData?p.seriesData.get(CHT.s.k):null;chLegend()});
+ for(const ev of["pointerdown","touchstart","wheel"])el.addEventListener(ev,()=>CHT.touch=Date.now(),{passive:true});
+ try{new ResizeObserver(()=>CHT.c.applyOptions({width:el.clientWidth,height:el.clientHeight})).observe(el)}catch(e){}
+ chStyle()}
+// colors and precision for the current coin and candle style
+function chStyle(){if(!CHT.c)return;const ha=mode==="Smooth",d=DEC[coin];
+ CHT.s.k.applyOptions({upColor:"#14f0a4",downColor:"#ff2f5f",wickUpColor:"#14f0a4",wickDownColor:"#ff2f5f",priceLineColor:"#ffffff",priceFormat:{type:"price",precision:d,minMove:Math.pow(10,-d)}});
+ CHT.s.e.applyOptions({visible:false});$("#cw").classList.toggle("art",CHT.art);
+ for(const id in CHT.pl){try{CHT.s.k.removePriceLine(CHT.pl[id].l)}catch(e){}}CHT.pl={};CHT.mk="";CHT.key="";CHT.trs=""}
+function chPL(id,price,o){const pl=CHT.pl[id];
+ if(price==null||!isFinite(price)){if(pl){CHT.s.k.removePriceLine(pl.l);delete CHT.pl[id]}return}
+ const sig=price+"|"+o.title+"|"+o.axisLabelVisible;if(pl&&pl.sig===sig)return;
+ const opt={price,color:o.color,lineWidth:o.w||1,lineStyle:o.style||0,title:o.title,axisLabelVisible:o.axisLabelVisible,axisLabelColor:o.color,axisLabelTextColor:"#061226"};
+ if(pl)pl.l.applyOptions(opt);else CHT.pl[id]={l:CHT.s.k.createPriceLine(opt)};CHT.pl[id].sig=sig}
+function chLegend(){const e=$("#lg");if(!e)return;const b=CHT.cross||CHT.lastBar;if(!b)return;const o=b.open,c=b.close,ch=(c-o)/o*100;
+ e.innerHTML=`<b>${coin} · ${tf<60?tf+"s":tf<900?"1m":tf<3600?"15m":"1h"}${mode==="Smooth"?" · Heikin Ashi":""}</b> O ${f(o,coin)} H ${f(b.high,coin)} L ${f(b.low,coin)} C <b class="${c>=o?"up":"dn"}">${f(c,coin)}</b> <span class="${ch>=0?"up":"dn"}">${ch>=0?"+":""}${ch.toFixed(3)}%</span>${CHT.cross?"":` · live <b>${f(P[coin].price,coin)}</b>`}`}
+function chDraw(){if(!CHT.c)return;const arr=chBars(),N=arr.length;if(!N)return;
+ const bars=mode==="Smooth"?(z=>{const n=z.length-1,lc=arr[n].c;z[n]={...z[n],c:lc,h:Math.max(z[n].h,lc),l:Math.min(z[n].l,lc)};return z})(haOf(arr)):arr,key=coin+"|"+tf+"|"+mode,now=Date.now(),L=bars[N-1];
+ const ema=[];{let e=bars[0].c;const a=2/10;for(const b of bars){e+=(b.c-e)*a;ema.push(e)}}
+ const K=b=>({time:b.t,open:b.o,high:b.h,low:b.l,close:b.c}),VB=b=>({time:b.t,value:b.v,color:b.c>=b.o?"rgba(62,232,154,.32)":"rgba(255,92,138,.32)"});
+ if(key!==CHT.key||CHT.dirty||L.t<CHT.lt){CHT.dirty=0;
+  const fresh=key!==CHT.key;CHT.s.k.setData(bars.map(K));CHT.s.v.setData(arr.map(VB));CHT.s.e.setData(bars.map((b,i)=>({time:b.t,value:ema[i]})));
+  CHT.key=key;CHT.full=now;if(fresh)CHT.c.timeScale().scrollToRealTime()}
+ else for(let i=Math.max(0,N-2);i<N;i++)if(bars[i].t>=CHT.lt){CHT.s.k.update(K(bars[i]));CHT.s.v.update(VB(arr[i]));CHT.s.e.update({time:bars[i].t,value:ema[i]})}
+ CHT.n=N;CHT.lt=L.t;CHT.lastBar=K(L);
+ // trend line: straight best-fit line through the last 14 candles' closes (dashed green), like the trend reader
+ {const m=Math.min(14,N);if(m>=4){const ys=arr.slice(-m).map(k=>k.c),mx=(m-1)/2,my=ys.reduce((a,b)=>a+b,0)/m;let nu=0,de=0;ys.forEach((y,i)=>{nu+=(i-mx)*(y-my);de+=(i-mx)**2});const sl=nu/de;let _t0=arr[N-m].t,_v0=my-sl*mx,_t1=arr[N-1].t,_v1=my+sl*(m-1-mx),_col=sl>=0?"#14f0a4":"#ff2f5f",_ty="reg";try{var _W=2,_src=arr.slice(-40),_pv=function(hi){var r=[];for(var i=_W;i<_src.length-_W;i++){var val=hi?_src[i].h:_src[i].l,ok=1;for(var j=1;j<=_W;j++){if(hi){if(_src[i-j].h>val||_src[i+j].h>val){ok=0;break;}}else{if(_src[i-j].l<val||_src[i+j].l<val){ok=0;break;}}}if(ok)r.push({t:_src[i].t,v:val,i:i});}return r;};var _ph=_pv(true),_pl=_pv(false),_base=_src.length-1;var _useHi=_ph.length>=2&&_ph[_ph.length-1].v<_ph[_ph.length-2].v,_useLo=_pl.length>=2&&_pl[_pl.length-1].v>_pl[_pl.length-2].v;if(_useHi){var _p1=_ph[_ph.length-2],_p2=_ph[_ph.length-1],_sp=(_p2.v-_p1.v)/Math.max(_p2.i-_p1.i,1);_t0=_p1.t;_v0=_p1.v;_t1=_src[_base].t;_v1=_p2.v+_sp*(_base-_p2.i);_col="#ff2f5f";_ty="res";}else if(_useLo){var _q1=_pl[_pl.length-2],_q2=_pl[_pl.length-1],_sq=(_q2.v-_q1.v)/Math.max(_q2.i-_q1.i,1);_t0=_q1.t;_v0=_q1.v;_t1=_src[_base].t;_v1=_q2.v+_sq*(_base-_q2.i);_col="#14f0a4";_ty="sup";}CHT.trInfo={ty:_ty,vNow:_v1,close:(_src[_base]||{}).c};}catch(e){CHT.trInfo=null;}const sig=coin+tf+_t0+"|"+_v0.toFixed(6)+"|"+_v1.toFixed(6)+_ty;if(sig!==CHT.trs){CHT.trs=sig;CHT.s.tr.applyOptions({color:_col});CHT.s.tr.setData([{time:_t0,value:_v0},{time:_t1,value:_v1}]);}}}
+ // support / resistance from the last 40 bars, target from Kalshi
+ const q=P[coin],rec=arr.slice(-40),hi=Math.max(...rec.map(k=>k.h)),lo=Math.min(...rec.map(k=>k.l)),rg=Math.max(hi-lo,1e-9);
+ V.rs=[hi,lo];V.rt=[rec.filter(k=>k.h>=hi-rg*.04).length,rec.filter(k=>k.l<=lo+rg*.04).length];
+ {const ys=arr.slice(-8).map(k=>k.c),m=ys.length;if(m===8&&q.closeAt){const mx=3.5,my=ys.reduce((a,b)=>a+b,0)/8;let nu=0,de=0;ys.forEach((y,i)=>{nu+=(i-mx)*(y-my);de+=(i-mx)**2});V.trend=arr[N-1].c+nu/de*Math.min(10,Math.max(0,(q.closeAt-arr[N-1].t)/tf))*.6}else V.trend=null}
+ // keep the right-hand numbers readable: the target only gets an axis label when it is not sitting on the live price label
+ const yp=q.price?CHT.s.k.priceToCoordinate(q.price):null,yt=q.target!=null?CHT.s.k.priceToCoordinate(q.target-(q.basis||0)):null,near=yp!=null&&yt!=null&&Math.abs(yp-yt)<20;
+ chPL("p",q.price||null,{color:"#ffffff",style:2,title:"",axisLabelVisible:true});
+ const far=v=>{if(v==null)return false;const y=CHT.s.k.priceToCoordinate(v);return y!=null&&(yp==null||Math.abs(y-yp)>=20)&&(yt==null||Math.abs(y-yt)>=20)};
+ chPL("t",q.target==null?null:q.target-(q.basis||0),{color:"#22d3ee",w:2,style:2,title:"",axisLabelVisible:!near});
+ chPL("r",CHT.showSR?hi:null,{color:"#ff5c8a",style:2,title:"",axisLabelVisible:far(hi)});
+ chPL("s",CHT.showSR?lo:null,{color:"#3ee89a",style:2,title:"",axisLabelVisible:far(lo)&&Math.abs((CHT.s.k.priceToCoordinate(lo)||0)-(CHT.s.k.priceToCoordinate(hi)||1e9))>=20});
+ // name tags just left of the price axis, spread out so they never sit on top of each other
+ {const ph=$("#tv").clientHeight-28,it=[["t",q.target==null?null:q.target-(q.basis||0),"TARGET"],["r",CHT.showSR?hi:null,"RESIST "+V.rt[0]+"x"],["s",CHT.showSR?lo:null,"SUPPORT "+V.rt[1]+"x"]].map(([id,v,tx])=>({id,tx:tx+(v==null||(CHT.pl[id]&&CHT.pl[id].sig.endsWith("|true"))?"":" "+f(v,coin)),y:v==null?null:CHT.s.k.priceToCoordinate(v)}));
+  const placed=yp!=null?[yp]:[];it.filter(x=>x.y!=null&&x.y>=0&&x.y<=ph).sort((a,b)=>a.y-b.y).forEach(x=>{let y=x.y;while(placed.some(p=>Math.abs(p-y)<17))y+=17;placed.push(y);x.p=y});
+  for(const x of it){const el=$("#tg-"+x.id);if(!el)continue;if(x.p==null||x.p>ph){el.style.display="none";continue}el.style.display="block";el.style.top=x.p+"px";if(el.textContent!==x.tx)el.textContent=x.tx}}
+ // markers: where this 15-minute window started and Oshi's entries
+ const mk=[],first=bars[0].t,bt=t=>Math.floor(t/tf)*tf;
+ {const tv=$("#tv");let z=$("#wz");if(!z){z=document.createElement("div");z.id="wz";tv.appendChild(z)}
+  const ws=q.closeAt?bt(q.closeAt-900):null,ts=CHT.c.timeScale(),pw=CHT.c.priceScale("right").width(),Wd=tv.clientWidth-pw,x=ws==null?null:ws<first?0:ts.timeToCoordinate(ws);
+  if(x==null||x>=Wd){z.style.display="none"}else{const l=Math.max(0,x);z.style.display="block";z.style.left=l+"px";z.style.width=(Wd-l)+"px";z.style.bottom=ts.height()+"px";z.style.borderLeftStyle=ws<first||x<0?"none":"dashed"}}
+ if(q.closeAt&&bt(q.closeAt-900)>=first)mk.push({time:bt(q.closeAt-900),position:"belowBar",color:"#22d3ee",shape:"arrowUp",text:"window"});
+ for(const o of DB.open.filter(o=>o.coin===coin&&!o.test)){if(bt(o.ts)>=first)mk.push({time:bt(o.ts),position:o.side==="UP"?"belowBar":"aboveBar",color:o.side==="UP"?"#3ee89a":"#ff5c8a",shape:o.side==="UP"?"arrowUp":"arrowDown",text:"BUY "+o.side+" "+o.ask+"¢"});
+ if(o.sold&&o.sell&&o.sell.t&&bt(o.sell.t)>=first)mk.push({time:bt(o.sell.t),position:"aboveBar",color:"#22d3ee",shape:"circle",text:"💰 SOLD "+o.sell.bid+"¢"})}
+ mk.sort((a,b)=>a.time-b.time);const ms=JSON.stringify(mk);if(ms!==CHT.mk){CHT.mk=ms;CHT.s.k.setMarkers(mk)}
+ if(now-CHT.lg>250){CHT.lg=now;if(!CHT.cross)chLegend();const sp=CHT.c.timeScale().scrollPosition(),idle=now-(CHT.touch||0)>20000;
+  // 1.5.1: if the newest candle drifts off its spot (empty space on the right, or left in history), snap back to live once you stop touching the chart
+  if(idle&&(sp>8||sp<-1))CHT.c.timeScale().scrollToRealTime();$("#live").style.display=sp<2?"block":"none"}}
+// ~20 updates a second while visible
+function frame(t){requestAnimationFrame(frame);if(document.hidden||t-CHT.last<33||window.__chV===false)return;const q=P[coin]||{},sg=coin+"|"+tf+"|"+mode+"|"+q.tickAt+"|"+q.target+"|"+q.closeAt+"|"+CHT.dirty+"|"+Math.floor(Date.now()/1000);if(sg===CHT.sg)return;CHT.sg=sg;CHT.last=t;chDraw()}
+const tsc=()=>CHT.c&&CHT.c.timeScale();
+$("#live").onclick=()=>tsc()&&tsc().scrollToRealTime();
+$("#zin").onclick=()=>tsc()&&tsc().applyOptions({barSpacing:Math.min(40,tsc().options().barSpacing*1.3)});
+$("#zout").onclick=()=>tsc()&&tsc().applyOptions({barSpacing:Math.max(3,tsc().options().barSpacing/1.3)});
+$("#zauto").onclick=()=>{if(!CHT.c)return;tsc().applyOptions({barSpacing:9});tsc().scrollToRealTime();CHT.c.priceScale("right").applyOptions({autoScale:true})};
+chInit();
+// ===== UI =====
+const ago=()=>Date.now()-P[coin].tickAt;
+function info(){const q=P[coin],left=Math.max(0,q.closeAt-Date.now()/1000),d=q.target!=null?px(coin)-q.target:0,e=D[coin]||{};
+ $("#px").textContent=q.price?"$"+f(q.price,coin):"--";
+ $("#above").innerHTML=q.target==null?'<span class="mute">Waiting for Kalshi target…</span>':`<span class="${d>=0?'up':'dn'}">${d>=0?'▲':'▼'} $${f(Math.abs(d),coin)} ${d>=0?'above':'below'}</span> <span class="mute">target $${f(q.target-(q.basis||0),coin)} on Coinbase · Kalshi $${f(q.target,coin)}</span>`;
+ const tm=$("#tm");tm.textContent=Math.floor(left/60)+":"+String(Math.floor(left%60)).padStart(2,"0");tm.style.color=left<60?"var(--dn)":"var(--gold)";
+ $("#idx").textContent=q.basis!=null?`Prices stream live · Coinbase tick ${Math.round(ago()/1000)}s old · index est. = Coinbase ${q.basis>=0?"+":"-"}$${Math.abs(q.basis).toFixed(DEC[coin])} (median of ${q.nx||1} exchanges)`:"Prices stream live · Coinbase only";$("#exs").textContent=q.ex?Object.entries(q.ex).filter(e=>e[1]).map(e=>e[0]+" "+(+e[1]).toFixed(DEC[coin])).join(" · "):"";const a=ago(),w=$("#wn");w.textContent=!isLead&&!CLOUD.on?"Watching (open in another tab)":a>5000?"Stale":wsOk?"● Live":"Polling";w.className="pill"+(a>5000?" r":"");
+ const o=DB.open.find(x=>x.coin===coin),rs=V.rs||[0,0];
+ $("#chips").innerHTML=(e.ps!=null?`<span class="chip">Model <b class="${e.side==='UP'?'up':'dn'}">${e.side} ${Math.round(e.ps*100)}%</b></span>`:"")+`<span class="chip">UP <b class="up">${q.yes??"--"}¢</b></span><span class="chip">DOWN <b class="dn">${q.no??"--"}¢</b></span>`+(e.edge!=null?`<span class="chip">Edge <b class="${e.edge>=CFG.minEdge?'up':'mute'}">${e.edge>=0?'+':''}${Math.round(e.edge*100)}¢</b></span>`:"")+`${q.target!=null?`<span class="chip">Target${q.src==="window-open"?" (est)":""} <b style="color:var(--gold)">${f(q.target,coin)}</b></span>`:""}<span class="chip">Resist <b class="dn">${f(rs[0],coin)}</b> <i class="mute">${V.rt?V.rt[0]:0}x</i></span><span class="chip">Support <b class="up">${f(rs[1],coin)}</b> <i class="mute">${V.rt?V.rt[1]:0}x</i></span>`+(V.trend!=null?`<span class="chip">Trend at close <b class="${V.trend>=(q.target||0)?'up':'dn'}">${f(V.trend,coin)}</b></span>`:"")+(o?`<span class="chip" style="border-color:var(--gold)">Open <b>${o.side} ×${o.n} @${o.ask}¢</b></span>`:"");
+ const A=C[coin][60].slice(-5),g=A.filter(x=>x.c>=x.o).length,m=e.pu==null?50:Math.round(e.pu*100);let _shape='〰️ …',_swhy='',_lvlRow='',_pbRow='',_brkRow='';try{var _C=C[coin][60]||[];var _F=_C.slice(-13),_fl=0;for(var i=1;i<_F.length;i++)if((_F[i].c>=_F[i].o)!==(_F[i-1].c>=_F[i-1].o))_fl++;var _chop=_fl>=6;var _w=_C.slice(-20),_bigUp=false,_bigDown=false;if(_w.length>=8){var _mid=Math.floor(_w.length/2),_Aw=_w.slice(0,_mid),_Bw=_w.slice(_mid);var _hiA=Math.max.apply(null,_Aw.map(function(x){return x.h})),_loA=Math.min.apply(null,_Aw.map(function(x){return x.l})),_hiB=Math.max.apply(null,_Bw.map(function(x){return x.h})),_loB=Math.min.apply(null,_Bw.map(function(x){return x.l}));_bigUp=_hiB>_hiA&&_loB>_loA;_bigDown=_hiB<_hiA&&_loB<_loA;}_shape=_chop?'〰️ Choppy (barcode)':_bigUp?'↗ Trending up (HH/HL)':_bigDown?'↘ Trending down (LH/LL)':'➡️ Sideways';_swhy=_chop?('Price zig-zags sideways — real money sits these out ('+_fl+' flips in 12 candles).'):_bigUp?'Higher highs & higher lows over ~20 min — buyers in control.':_bigDown?'Lower highs & lower lows over ~20 min — sellers in control.':('No clear structure yet · '+_fl+' flips in 12 candles.');var _Vok=(typeof V!=='undefined'&&V&&V.rs),_R=_Vok?V.rs[0]:null,_S=_Vok?V.rs[1]:null,_rt=(_Vok&&V.rt)?V.rt:[0,0],_lc=(_C.slice(-1)[0]||{}).c,_lvl='',_lvlWhy='';if(_R!=null&&_S!=null&&_lc!=null&&_R>_S){var _pos=(_lc-_S)/(_R-_S);if(_pos>=0.82){_lvl='⬆️ Near resistance '+f(_R,coin);_lvlWhy='Sellers stepped in here '+_rt[0]+'x — price may reject down unless it breaks above.';}else if(_pos<=0.18){_lvl='⬇️ Near support '+f(_S,coin);_lvlWhy='Buyers stepped in here '+_rt[1]+'x — price may bounce up unless it breaks below.';}else{_lvl='↔️ Mid-range';_lvlWhy='Between support '+f(_S,coin)+' and resistance '+f(_R,coin)+' — no clear edge yet.';}}var _l3=_C.slice(-3),_red=_l3.filter(function(x){return x.c<x.o}).length,_grn=_l3.filter(function(x){return x.c>=x.o}).length,_pb='',_pbWhy='';if(!_chop){if(_bigUp){if(_red>=2){_pb='⏸ Pullback (not a reversal yet)';_pbWhy='Uptrend taking a short red breather — stays an uptrend unless support '+(_S!=null?f(_S,coin):'the base')+' breaks.';}else{_pb='📈 Uptrend holding';_pbWhy='Structure still up — buyers stepping back in.';}}else if(_bigDown){if(_grn>=2){_pb='⏸ Bounce (not a reversal yet)';_pbWhy='Downtrend taking a short green bounce — stays a downtrend unless resistance '+(_R!=null?f(_R,coin):'the cap')+' breaks.';}else{_pb='📉 Downtrend holding';_pbWhy='Structure still down — sellers stepping back in.';}}}if(typeof CHT!=='undefined'&&CHT&&CHT.trInfo&&CHT.trInfo.close!=null&&CHT.trInfo.vNow!=null){var _ti=CHT.trInfo;if(_ti.ty==='res'&&_ti.close>_ti.vNow){_brkRow='<div class="say"><span class="ic">⚠️</span><div><b>Broke above the down-trendline</b><span>Price closed above the falling resistance line — the downtrend may be ending (watch for a turn up).</span></div></div>';}else if(_ti.ty==='sup'&&_ti.close<_ti.vNow){_brkRow='<div class="say"><span class="ic">⚠️</span><div><b>Broke below the up-trendline</b><span>Price closed below the rising support line — the uptrend may be ending (watch for a turn down).</span></div></div>';}}if(_lvl)_lvlRow='<div class="say"><span class="ic">📏</span><div><b>Levels · '+_lvl+'</b><span>'+_lvlWhy+'</span></div></div>';if(_pb)_pbRow='<div class="say"><span class="ic">🔀</span><div><b>'+_pb+'</b><span>'+_pbWhy+'</span></div></div>';}catch(e){}
+ $("#reads").innerHTML=`<div class="say"><span class="ic">${e.act==='BUY'?'✅':'🧠'}</span><div><b>${e.act==='BUY'?'Bought':'Waiting'}</b><span>${e.why||'Warming up'}</span></div></div><div class="say"><span class="ic">🕯️</span><div><b>Candle reader · ${g>=4?'Strong up':g<=1?'Strong down':'Mixed'}</b><span>${g} green / ${5-g} red of the last 5 minutes.</span></div></div><div class="say"><span class="ic">${_chop?'🚫':'📈'}</span><div><b>Market shape · ${_shape}</b><span>${_swhy}</span></div></div>${_lvlRow}${_pbRow}${_brkRow}<div class="say"><span class="ic">🧭</span><div><b>Chance of UP · ${m}%</b><span>From distance to target, recent swings and time left.</span></div></div>`}
+const money=v=>(v<0?"-":"+")+"$"+Math.abs(v).toFixed(2),cls=v=>v>=0?"up":"dn";
+const bars=(id,rows)=>$(id).innerHTML=rows.map(([l,t])=>{const n=t.length,w=t.filter(x=>x.won).length,p=t.reduce((a,x)=>a+x.pnl,0);return `<div class="row" style="flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between"><span>${l}</span><span class="${cls(p)}">${n?Math.round(w/n*100)+"% · "+money(p)+" · "+n:"No trades yet"}</span></div><div style="height:8px;border-radius:9px;background:var(--bg)"><i style="display:block;height:100%;width:${n?w/n*100:0}%;border-radius:9px;background:linear-gradient(90deg,#14c8b8,#58c8ff)"></i></div></div>`}).join("");
+function render(){const T=DB.trades,td=todays(),sum=a=>a.reduce((s,x)=>s+x.pnl,0),w=T.filter(x=>x.won).length;
+ $("#s1").textContent=money(sum(td));$("#s1").className="n "+cls(sum(td));$("#s1b").textContent=td.length+" trades";$("#s2").textContent=money(sum(T));$("#s2").className="n "+cls(sum(T));$("#s2b").textContent=T.length+" trades";$("#s3").textContent=T.length?Math.round(w/T.length*100)+"%":"--";$("#s3b").textContent=w+" of "+T.length;
+ $("#snote").innerHTML=T.length<30?`<b>Collecting paper trades.</b> ${30-T.length} more before Oshi can judge her edge.`:sum(T)/T.length>0?`<b class="up">Edge looks real:</b> ${money(sum(T)/T.length)} a trade over ${T.length} trades.`:`<b class="dn">No edge yet:</b> ${money(sum(T)/T.length)} a trade. Oshi stays on paper.`;
+ $("#tr").innerHTML=T.slice(-12).reverse().map(x=>`<tr><td>${new Date(x.ts*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}</td><td>${x.coin}</td><td class="${x.side=='UP'?'up':'dn'}">${x.side}</td><td>${x.ask}¢${x.graded==="estimate"?"*":""}</td><td>${Math.round(x.p*100)}%</td><td class="${cls(x.pnl)}">${money(x.pnl)}</td></tr>`).join("")||'<tr><td colspan="6" class="mute">No trades yet. Oshi only buys with a clear edge.</td></tr>';
+ $("#open").innerHTML=DB.open.map(o=>`<div class="row"><span>${o.coin} ${o.side} ×${o.n} @ ${o.ask}¢</span><span class="mute">${o.closeAt>Date.now()/1000?"closes "+Math.max(0,Math.round(o.closeAt-Date.now()/1000))+"s":"waiting for Kalshi's result"}</span></div>`).join("")||'<p class="mute">None right now. Oshi is waiting for a clean setup.</p>';
+ const l12=T.slice(-12),lw=l12.filter(x=>x.won).length,st=lossStreak();const lamp=$("#lamp");const bad=st>=CFG.maxLoss||(l12.length>=6&&lw/l12.length<.5),ok=l12.length<3;
+ lamp.style.background=lamp.style.boxShadow="";lamp.style.background=bad?"var(--dn)":ok?"var(--gold)":"var(--up)";lamp.style.boxShadow="0 0 22px "+(bad?"#ff5c8a":ok?"#22d3ee":"#3ee89a");
+ $("#lt").textContent=bad?"Trade small or sit out":ok?"Still learning":"Good time to trade";$("#ls").textContent=l12.length?`Last ${l12.length} graded trades went ${lw}-${l12.length-lw} · ${money(sum(l12))}`:"No graded trades yet";
+ $("#coinsT").innerHTML=COINS.map(c=>{const t=T.filter(x=>x.coin===c),p=sum(t),wn=t.filter(x=>x.won).length;return `<tr><td>${c}</td><td>${t.length}</td><td>${t.length?Math.round(wn/t.length*100)+"%":"--"}</td><td class="${cls(p)}">${money(p)}</td><td style="color:${t.length>=20&&p>0?'var(--up)':'var(--gold)'}">${t.length>=20&&p>0?"ready":"proving "+Math.min(t.length,20)+"/20"}</td></tr>`}).join("");
+ $("#now").innerHTML=COINS.map(c=>{const e=D[c]||{};return `<div class="row"><b>${c}</b><span class="${e.act==='BUY'?'up':'mute'}" style="text-align:right">${e.ps!=null?`<b class="${e.side==='UP'?'up':'dn'}">${e.side} ${(Math.floor(e.ps*1000)/10)}%</b> vs ${e.ask??'--'}¢ · `:''}${e.act||'WAIT'} · ${e.why||''}</span></div>`}).join("");
+ const lb=[["8–11 min left",x=>x.left>480],["5–8 min",x=>x.left>300&&x.left<=480],["3–5 min",x=>x.left>180&&x.left<=300],["2–3 min",x=>x.left<=180]];bars("#bars1",lb.map(([l,fn])=>[l,T.filter(fn)]));
+ const eb=[["Edge 10–14¢",x=>x.edge<.15],["Edge 15–19¢",x=>x.edge>=.15&&x.edge<.2],["Edge 20¢+",x=>x.edge>=.2],["Bought UP",x=>x.side=="UP"],["Bought DOWN",x=>x.side=="DOWN"]];bars("#bars2",eb.map(([l,fn])=>[l,T.filter(fn)]))}
+const saveView=()=>{try{localStorage.setItem("oshi.view",JSON.stringify({coin,tf,mode,m40:1}))}catch(e){}};
+seg("#coins",t=>{coin=t;chStyle();saveView();poll(coin);hLoad(coin,tf)});seg("#tfs",(t,i)=>{tf=[5,15,60,900,3600][i];chStyle();saveView();hLoad(coin,tf)});seg("#styles",(t,i)=>{mode=["Smooth","Candles"][i];chStyle();saveView()});
+seg("#engine",(t,i)=>{eng=i;armUI();saveArm();toast(i?"Classic: every call":"Ultimate: strongest calls only")});
+$("#reset").onclick=()=>{if(confirm("Clear all paper trades?")){DB={trades:[],open:[],done:{}};save();cloudPush({reset:true});CLOUD.n=0;render()}};
+
+// ===== OG 2.2: Ultimate vs Classic calls to Discord (the trading engine above is unchanged) =====
+// Ultimate = her strongest calls: +15¢ edge or more after fees, AND the chart agrees
+// (the last 8 one-minute candles, projected to the close, land on the same side of the target). Classic = every trade she takes.
+let alertsOn=true;try{alertsOn=localStorage.getItem("oshi.alerts")!=="0"}catch(e){}
+function trendAt(c){const k=C[c][60],q=P[c];if(!k||k.length<9||!q.price)return null;const bs=q.basis||0,ys=k.slice(-8).map(x=>x.c+bs),mx=3.5,my=ys.reduce((a,b)=>a+b,0)/8;let nu=0,de=0;ys.forEach((y,i)=>{nu+=(i-mx)*(y-my);de+=(i-mx)**2});return px(c)+nu/de*Math.min(10,Math.max(0,(q.closeAt-k[k.length-1].t)/60))*.6}
+function plusOf(c,side,ps,edge){const tr=trendAt(c),t=P[c].target,agree=tr!=null&&t!=null&&(side==="UP"?tr>=t:tr<t);return{plus:edge>=.15&&agree,agree,tr}}
+const beP=ask=>{const a=ask/100;return a+.07*a*(1-a)};
+const armMsg=()=>"Armed: Discord gets "+(eng?"every Classic call":"Ultimate calls only (strict rules, buyers/sellers with her, chart agrees)")+". Paper trades run either way.";
+function armUI(){$$("#engine button").forEach((b,j)=>b.classList.toggle("on",j===eng));$("#at").textContent=armed?(eng?"Classic":"Ultimate")+" is armed · tap to stop":"Hold Oshi to arm "+(eng?"Classic":"Ultimate");
+ if(armed){A.classList.add("on");R.style.strokeDashoffset=0;R.style.stroke="#22d3ee";$("#mode").textContent="Armed · "+(eng?"Classic":"Ultimate");$("#mode").className="pill r";$("#hint").textContent=armMsg()}
+ else{A.classList.remove("on");R.style.strokeDashoffset=440;R.style.stroke="#2de0cf";$("#mode").textContent="Paper mode";$("#mode").className="pill";$("#hint").textContent="Not armed: no Discord calls. Paper trades still run."}}
+let dLast=null,dcfg=null;
+async function sendAlert(b){try{const r=await fetch("/api/alert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});return{ok:r.ok,status:r.status}}catch(e){return{ok:false,status:0}}}
+async function dcheck(){try{const r=await fetch("/api/alert");dcfg=(await r.json()).configured}catch(e){dcfg=null}dstat()}
+function dstat(){const e=$("#dstat");if(!e)return;e.textContent=(dcfg===true?"Discord webhook connected.":dcfg===false?"Discord webhook NOT set on the worker. Add the DISCORD_WEBHOOK_URL secret.":"Checking Discord…")+(dLast?(dLast.ok?" Last call sent "+Math.round((Date.now()-dLast.t)/60000)+" min ago ("+dLast.what+").":" Last call failed ("+(dLast.st===503?"webhook not set":dLast.st||"offline")+")."):" No calls sent yet this session.")}
+// every new trade gets its grade (Ultimate or Classic) the moment it opens, then goes to Discord if armed for that grade
+function callWatch(){if(!isLead||CLOUD.on)return;let ch=false;for(const o of DB.open){if(o.seen)continue;o.seen=1;ch=true;const g=plusOf(o.coin,o.side,o.p,o.edge);if(!o.tier)o.plus=g.plus?1:0;o.agree=g.agree?1:0;
+ if(Date.now()/1000-o.ts>120||!armed||!alertsOn||!(eng===1||o.plus))continue;
+ sendAlert({coin:o.coin,side:o.side,ask:o.ask,p:o.p,edge:o.edge,left:o.left,target:o.target,price:px(o.coin),ticker:o.ticker,n:o.n,plus:!!o.plus,agree:!!o.agree,flow:o.flow}).then(r=>{dLast={ok:r.ok,t:Date.now(),what:o.coin+" "+o.side+(o.plus?" · Ultimate":" · Classic"),st:r.status};dstat()})}
+ if(ch)save()}
+setInterval(callWatch,700);
+const alBtn=()=>$("#alerts").textContent="Discord calls: "+(alertsOn?"On":"Off");
+$("#alerts").onclick=()=>{alertsOn=!alertsOn;try{localStorage.setItem("oshi.alerts",alertsOn?"1":"0")}catch(e){}alBtn();cloudPush();toast("Discord calls "+(alertsOn?"on":"off"))};
+$("#dtest").onclick=async()=>{const r=await sendAlert({test:true});dLast={ok:r.ok,t:Date.now(),what:"test",st:r.status};dcheck();toast(r.ok?"Test sent. Check Discord":r.status===503?"Webhook not set on the worker":"Test failed ("+(r.status||"offline")+")")};
+alBtn();dcheck();setInterval(dstat,10000);
+// Results: Ultimate vs Classic. Stats: best hours, fee & payout calculator.
+let xh="";
+function rExtra(){const T=DB.trades,row=(l,a)=>{const n=a.length,w=a.filter(x=>x.won).length,p=a.reduce((s,x)=>s+x.pnl,0);return `<div class="row"><b>${l}</b><span class="${n?cls(p):"mute"}">${n?Math.round(w/n*100)+"% won · "+money(p)+" · "+n:"no trades yet"}</span></div>`};
+ const H=Array.from({length:24},()=>({n:0,w:0,p:0}));T.forEach(t=>{const x=H[new Date(t.ts*1000).getHours()];x.n++;x.p+=t.pnl;if(t.won)x.w++});const mx=Math.max(.01,...H.map(x=>Math.abs(x.p)));
+ const html=row("💙 Ultimate calls",T.filter(x=>!x.test&&(x.tier||"plus")==="plus"))+row("⚪ Classic calls",T.filter(x=>!x.test&&x.tier==="classic"))+row("All calls (armed on Classic)",T.filter(x=>!x.test))+row("🧪 Test trades (not called, not counted)",DB.tests||[])+xRows(T,row)+"§"+H.map((x,h)=>{const a=x.n?Math.min(.9,.2+Math.abs(x.p)/mx*.7):0;return `<div class="hc" style="background:${x.n?(x.p>=0?"rgba(62,232,154,"+a+")":"rgba(255,92,138,"+a+")"):"var(--bg)"}"><b>${h%12||12}${h<12?"a":"p"}</b><span>${x.n?Math.round(x.w/x.n*100)+"% · "+x.n:"–"}</span></div>`}).join("");
+ if(html===xh)return;xh=html;const [c1,c2]=html.split("§");$("#cmp").innerHTML=c1;$("#heat").innerHTML=c2}
+setInterval(rExtra,3000);
+function calc(){const b=+$("#cb1").value,p=+$("#cb2").value;if(!(b>0)||!(p>=1&&p<=99)){$("#cc1").textContent=$("#cc2").textContent=$("#cc3").textContent="--";return}const a=p/100,n=Math.floor(b/a),fee=.07*a*(1-a)*n;$("#cc1").textContent=n;$("#cc2").textContent="+$"+(n*(1-a)-fee).toFixed(2);$("#cc3").textContent=(beP(p)*100).toFixed(1)+"%"}
+$("#cb1").oninput=$("#cb2").oninput=calc;calc();
+// ===== 1.7: 24/7 cloud engine. When the worker's cloud engine is running, it trades and calls; this page just shows it.
+// If the cloud stops, this page takes over with the same rules, and hands its trades back when the cloud returns.
+(function(){try{var F=window.fetch;window.fetch=function(u,o){try{if(typeof u==="string"&&/^\/api\/(real|cfg|import)\b/.test(u)){var t=localStorage.getItem("oshi.tailtok");if(t){o=Object.assign({},o||{});var h=new Headers(o.headers||{});h.set("x-oshi-tok",t);o.headers=h}}}catch(e){}return F.call(this,u,o)}}catch(e){}})(); // 6.0
+var CLOUD={on:false,beat:0,why:"Checking the cloud engine…",first:true,n:-1,busy:false};
+function cloudPush(extra){if(!CLOUD.on&&!extra)return;fetch("/api/cfg",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({armed:armed,eng:eng,alerts:alertsOn,sell:sellOn,watch:watchOn,sniper:sniperOn,calmReal:calmOnly,coins:COINSON},extra||{}))}).then(r=>r.json()).then(j=>{if(j&&j.needTok){const n=Date.now();if(!window.__ntT||n-window.__ntT>600000||(extra&&extra.reset)){window.__ntT=n;if(typeof toast==="function")toast("🔒 Saved on this phone only. Enter your PIN once (Settings → Real money → Check) so changes reach the cloud.")}}}).catch(()=>{})}
+function cstat(){const e=$("#cstat");if(!e)return;if(CLOUD.on){const m=Math.max(0,Math.round((Date.now()/1000-CLOUD.beat)/60));e.innerHTML="☁️ <b>Cloud engine · running 24/7.</b> She trades and calls with your phone locked or off. Last check-in "+(m<1?"just now":m+" min ago")+"."}else e.textContent="📱 Trading on this phone. "+CLOUD.why}
+// 6.0.1: trades this phone made while the cloud was off are kept on the phone until the cloud accepts them (it needs the PIN key)
+async function unsentSend(ids,mine){let U={trades:[],open:[]};try{U=JSON.parse(localStorage.getItem("oshi.unsent")||"null")||U}catch(e){}
+ const add=(a,b)=>{const s=new Set(a.map(tid));for(const t of b)if(!s.has(tid(t))){s.add(tid(t));a.push(t)}return a.filter(t=>!ids.has(tid(t)))};
+ U={trades:add(U.trades||[],mine.trades||[]).slice(-500),open:add(U.open||[],mine.open||[]).slice(-20)};
+ if(!U.trades.length&&!U.open.length){try{localStorage.removeItem("oshi.unsent")}catch(e){}return null}
+ const x=await fetch("/api/import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(U)}).then(r=>r.json()).catch(()=>null);
+ if(x&&x.ok){try{localStorage.removeItem("oshi.unsent")}catch(e){}if(x.added&&typeof toast==="function")toast("☁️ Added "+x.added+" trade"+(x.added===1?"":"s")+" from this phone to Oshi's record");return x}
+ try{localStorage.setItem("oshi.unsent",JSON.stringify(U))}catch(e){}
+ if(x&&x.needTok){const n=Date.now();if(!window.__usT||n-window.__usT>600000){window.__usT=n;if(typeof toast==="function")toast("🔒 "+(U.trades.length+U.open.length)+" trade(s) from this phone are saved here. Enter your PIN once (Settings → Real money → Check) to add them to Oshi's record.")}}
+ return x}
+async function cloudSync(){if(CLOUD.busy)return;CLOUD.busy=true;try{const r=await fetch("/api/db",{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();try{const f=j&&j.cfg&&j.cfg.feed;if((f==="book"||f==="summary")&&localStorage.getItem("oshi.feed")!==f){localStorage.setItem("oshi.feed",f);if(window.__fdShow)window.__fdShow()}}catch(e){}
+ if(j.engine!=="cloud"){if(CLOUD.on)toast("Cloud engine stopped. This phone takes over");CLOUD.on=false;CLOUD.why=j.why||"Cloud engine off.";cstat();return}
+ if(!CLOUD.on||CLOUD.first){// phone -> cloud: hand over anything this phone traded while the cloud was off
+  const ids=new Set([...(j.trades||[]),...(j.open||[])].map(tid)),mine={trades:DB.trades.filter(t=>!ids.has(tid(t))),open:DB.open.filter(o=>!ids.has(tid(o)))};
+  {const x=await unsentSend(ids,mine);if(x&&x.added){CLOUD.busy=false;CLOUD.first=false;CLOUD.on=true;return cloudSync()}}
+  if(j.cfg){armed=!!j.cfg.armed;eng=j.cfg.eng?1:0;alertsOn=j.cfg.alerts!==false;sellOn=j.cfg.sell!==false;watchOn=j.cfg.watch===true;sniperOn=j.cfg.sniper===false?false:j.cfg.sniper==="lock"?"lock":true;if(typeof spBtn==="function")spBtn();calmOnly=j.cfg.calmReal===true;if(typeof cbBtn==="function")cbBtn();if(j.cfg.coins)COINSON=Object.assign({BTC:"test",ETH:true,SOL:true,XRP:true},j.cfg.coins);if(typeof coinBtns==="function")coinBtns();try{localStorage.setItem("oshi.watch",watchOn?"1":"0")}catch(e){};if(typeof wBtn==="function")wBtn();try{localStorage.setItem("oshi.sell",sellOn?"1":"0")}catch(e){};if(typeof slBtn==="function")slBtn();try{localStorage.setItem("oshi.arm3",JSON.stringify({a:armed,e:eng}));localStorage.setItem("oshi.alerts",alertsOn?"1":"0")}catch(e){}armUI();alBtn()}
+  else cloudPush({});
+  if(!CLOUD.first)toast("☁️ Cloud engine is back. She runs 24/7 again");CLOUD.first=false}
+ else if(CLOUD.on&&localStorage.getItem("oshi.unsent")&&localStorage.getItem("oshi.tailtok")){const ids=new Set([...(j.trades||[]),...(j.open||[])].map(tid));const x=await unsentSend(ids,{trades:[],open:[]});if(x&&x.added){CLOUD.busy=false;return cloudSync()}}
+ CLOUD.on=true;CLOUD.beat=j.beat;
+ const T=j.trades||[];if(CLOUD.n>=0&&T.length>CLOUD.n&&!T[T.length-1].test){const t=T[T.length-1];toast((t.won?"Won ":"Lost ")+t.coin+" "+(t.pnl>=0?"+":"-")+"$"+Math.abs(t.pnl).toFixed(2)+" (cloud)")}
+ if(CLOUD.n>=0){const o=(j.open||[]).find(o=>!DB.open.some(x=>tid(x)===tid(o)));if(o)toast("☁️ Oshi bought "+o.coin+" "+o.side+" at "+o.ask+"¢")}
+ CLOUD.n=T.length;CLOUD.last=j.last||{};if(j.kb)window.KB=j.kb;T.forEach(N5);DB={trades:T.filter(x=>!x.test),tests:T.filter(x=>x.test),open:j.open||[],done:j.done||{}};cleanDB();save()}catch(e){if(CLOUD.on){CLOUD.why="Can't reach the cloud right now.";}}finally{CLOUD.busy=false;cstat()}}
+cloudSync();setInterval(()=>{if(!document.hidden)cloudSync()},4000);setInterval(cstat,20000);
+// ===== 1.8: cash-out alerts + buyers vs sellers. Information only: her buy rules, her trades and her record don't change. =====
+// Cash-out spot = her trade is up 10¢+ and Kalshi's bid (after the sell fee) beats her own odds by 3¢+. She still holds to the end on paper.
+var SELLC={minUp:10,margin:.03,minLeft:20},sellOn=true;try{sellOn=localStorage.getItem("oshi.sell")!=="0"}catch(e){}
+const sellPnl=(o,bid)=>{const a=o.ask/100,b=bid/100;return o.n*(b-a)-.07*a*(1-a)*o.n-.07*b*(1-b)*o.n};
+function sellWatch(){if(!isLead||CLOUD.on)return;const now=Date.now()/1000;let ch=false;
+ for(const o of DB.open){const q=P[o.coin];if(o.sell||o.ticker!==q.ticker)continue;const left=o.closeAt-now;if(left<SELLC.minLeft)continue;
+  const bid=o.side==="UP"?q.yb:q.nb;if(bid==null||bid<o.ask+SELLC.minUp)continue;const pu=model(o.coin,left);if(pu==null)continue;
+  const pw=o.side==="UP"?pu:1-pu,b=bid/100;if(b-.07*b*(1-b)<pw+SELLC.margin)continue;
+  o.sell={bid,pw,left:Math.round(left),t:Math.round(now),pnl:sellPnl(o,bid)};o.sold=1;ch=true;toast("💰 "+o.coin+" "+o.side+" now "+bid+"¢: good spot to cash out");
+  if(armed&&alertsOn&&sellOn&&(eng===1||o.plus))sendAlert({sell:1,coin:o.coin,side:o.side,ask:o.ask,bid,n:o.n,pw,left,pnl:o.sell.pnl,ticker:o.ticker}).then(r=>{dLast={ok:r.ok,t:Date.now(),what:o.coin+" cash-out",st:r.status};dstat()})}
+ if(ch)save()}
+setInterval(sellWatch,1000);
+// buyers vs sellers, last 60 s on Coinbase (tick rule: a trade above the last price is a buy, below is a sell)
+var FL={};function flowAdd(c,p,sz){const a=FL[c]||(FL[c]={q:[],last:null,dir:0}),now=Date.now()/1000;if(a.last!=null)a.dir=p>a.last?1:p<a.last?-1:a.dir;a.last=p;if(a.dir)a.q.push([now,a.dir*p*sz]);while(a.q.length&&now-a.q[0][0]>60)a.q.shift()}
+function flowNow(c){const a=FL[c];let b=0,s=0;if(a){const now=Date.now()/1000;for(const [t,v] of a.q)if(now-t<=60){if(v>0)b+=v;else s-=v}}return{b,s,f:b+s>0?(b-s)/(b+s):0,n:b+s}}
+function flowFor(c,side){const x=flowNow(c);if(!x.n)return null;return Math.round((side==="UP"?x.f:-x.f)*100)/100}
+const kfmt=v=>v>=1e6?"$"+(v/1e6).toFixed(1)+"M":"$"+Math.round(v/1e3)+"K";
+function flowUI(){const e=$("#flow");if(!e)return;const x=flowNow(coin);if(!x.n){e.innerHTML='<div class="row"><b>Buyers vs sellers · '+coin+'</b><span class="mute">waiting for trades…</span></div>';return}
+ const pb=Math.round(x.b/x.n*100),d=x.b-x.s;e.innerHTML='<div class="row" style="border:0;padding-bottom:4px"><b>Buyers vs sellers · '+coin+'</b><span class="mute">last 60 s · Coinbase</span></div><div style="display:flex;height:9px;border-radius:9px;overflow:hidden;background:var(--line)"><div style="width:'+pb+'%;background:#3ee89a"></div><div style="flex:1;background:#ff5c8a"></div></div><div style="display:flex;justify-content:space-between;font-size:11.5px;margin-top:4px"><span class="up">BUY '+kfmt(x.b)+'</span><span class="'+(d>=0?"up":"dn")+'">Δ '+(d>=0?"+":"-")+kfmt(Math.abs(d))+'</span><span class="dn">SELL '+kfmt(x.s)+'</span></div>'}
+setInterval(flowUI,1000);
+// Results: does selling at the alerts beat holding? Do buyers/sellers predict her losses? (scored, never used to trade)
+function xRows(T,row){const S=T.filter(x=>x.sell&&Number.isFinite(x.sell.pnl));return row("📈 Buyers/sellers with her",T.filter(x=>x.flow!=null&&x.flow>=.2))+row("📉 Buyers/sellers against her",T.filter(x=>x.flow!=null&&x.flow<=-.2))+row("💰 Cash-outs · if held instead",S.map(x=>x.graded==="sold"?{won:!!x.heldWon,pnl:+x.heldPnl||0}:x))+row("💰 Cash-outs · sold (what she does)",S.map(x=>({won:x.sell.pnl>0,pnl:x.sell.pnl})))}
+const slBtn=()=>$("#sellal").textContent="Cash-out alerts: "+(sellOn?"On":"Off");
+var calmOnly=false;const cbBtn=()=>{const b=$("#calmtog");if(b)b.textContent=calmOnly?"⚙️ Real $: CALM markets only (A · ~92%, fewer)":"⚙️ Real $: ALL 70%+ calls (B · ~77%, more trades)"};
+$("#calmtog").onclick=()=>{calmOnly=!calmOnly;cbBtn();cloudPush({});toast(calmOnly?"Mode A · real money only on calm 70%+ (~92%, fewer trades)":"Mode B · real money on all 70%+ calls (~77%, more trades)")};cbBtn();
+$("#bestlock").onclick=()=>{sniperOn=true;if(typeof spBtn==="function")spBtn();cloudPush({});toast("🎯 Locked · real money takes only her best setups (70%+ · calm · ~92% in testing)");const bi=$("#bestinfo");if(bi)bi.innerHTML="✅ <b>Locked to best setups.</b> Real money only on her 70%+ calm calls (92% win in testing). Keep $ per trade near 5% of your pot and let it run."};
+$("#sellal").onclick=()=>{sellOn=!sellOn;try{localStorage.setItem("oshi.sell",sellOn?"1":"0")}catch(e){}slBtn();cloudPush();toast("Cash-out alerts "+(sellOn?"on":"off"))};slBtn();
+// ===== 2.0: 💵 Real money panel (Settings). The cloud engine places the orders; this panel only shows and changes the settings. =====
+let RV=null,rEdit=false;const resc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rmoney=x=>(x>=0?"+":"-")+"$"+Math.abs(x).toFixed(2);
+async function rget(){try{const r=await fetch("/api/real",{cache:"no-store"});const j=await r.json();if(!RV||(r.ok&&j&&typeof j.armed==="boolean"))RV=j;rshow()}catch(e){}}
+function rshow(){const v=RV,st=$("#rstat");if(!st)return;if(!v||v.error){st.textContent=v&&v.error?v.error:"Checking…";return}
+ const p=$("#rpill");p.textContent=v.armed?"ON":"OFF";p.className="pill"+(v.armed?" r":"");
+ st.innerHTML=(v.keys?"✅ Kalshi keys added":"❌ Kalshi keys not added")+" · "+(v.pin?"✅ PIN set":"❌ PIN not set (6+ digits)")+(v.demo?" · DEMO account":"")+"<br>"+(v.priv?"🔒 Real-money messages go to your private Discord channel":"📢 Real-money messages go to the community channel (add DISCORD_PRIVATE_WEBHOOK_URL to make them private)")+(v.locked?" · 🔒 locked (wrong PINs)":"")+
+  "<br><b>Today:</b> "+rmoney(v.today.pnl)+" · "+v.today.n+" real trade"+(v.today.n===1?"":"s")+" · $"+v.today.risk.toFixed(2)+" in open trades"+
+  "<br><b>Auto-sell:</b> "+(v.auto?"ON · real trades under "+v.below+"% sure are sold at her 💰 signal, "+v.below+"%+ ride to the end":"OFF · every real trade is held to the end")+"<br><b>All time:</b> "+(v.n?v.w+" of "+v.n+" won · "+rmoney(v.tot):"no real trades yet")+(v.note?"<br><b>Last:</b> "+resc(v.note.m):"")+(v.err?"<br>⚠ "+resc(v.err.m):"");
+ const ab=$("#rauto");ab.textContent="Auto-sell: "+(v.auto?"ON":"OFF");ab.className="btn"+(v.auto?" r":"");
+ if(!rEdit){$("#rplus").value=String(v.plusX||1);$("#rbelow").value=v.below;$("#rper").value=v.per;$("#rday").value=v.day;$("#rmax").value=v.max;$("#rtiers").value=v.tiers}
+ {const pa=$("#plamt");if(pa){const t=v.tot||0;pa.textContent=(t>=0?"+$":"-$")+Math.abs(t).toFixed(2);pa.className="pl-amt "+(t>=0?"up":"dn");const ps=$("#plsub");if(ps)ps.textContent=(v.today.pnl>=0?"today +$":"today -$")+Math.abs(v.today.pnl).toFixed(2)+(v.skimAt?" · 🔔 remind at $"+v.skimAt:"");const sk=$("#skimAt");if(sk&&!rEdit)sk.value=v.skimAt||""}}
+ const R=(a,b,c)=>'<div class="row"><span>'+a+'</span><span class="'+(c||"mute")+'">'+b+'</span></div>';
+ $("#rlist").innerHTML=v.pos.map(p=>R("⏳ "+p.coin+" "+p.side+" · "+p.n+" at "+Math.round(p.px*100)+"¢","open · $"+p.cost.toFixed(2))).join("")+v.L.map(x=>R((x.sold?"💰 ":x.pnl>0?"✅ ":"❌ ")+x.coin+" "+x.side+" · "+x.n+" at "+Math.round(x.px*100)+"¢"+(x.sold?" → sold "+x.sold+"¢":"")+" · "+new Date(x.t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}),rmoney(x.pnl),x.pnl>=0?"up":"dn")).join("");if(v.hidden){st.innerHTML="🔒 Real-money details are private. Enter your PIN below and tap <b>Check</b> once on this phone to see them.";const pa2=$("#plamt");if(pa2){pa2.textContent="🔒";pa2.className="pl-amt"}const ps2=$("#plsub");if(ps2)ps2.textContent=""}}
+async function rcmd(cmd){const b={cmd,plusX:$("#rplus").value,below:$("#rbelow").value,pin:$("#rpin").value,confirm:$("#rconf").value,per:$("#rper").value,day:$("#rday").value,max:$("#rmax").value,tiers:$("#rtiers").value,skimAt:($("#skimAt")?$("#skimAt").value:"")};
+ try{const r=await fetch("/api/real",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)}),j=await r.json();$("#rmsg").textContent=j.error?"⚠ "+j.error:j.msg;if(j.view){RV=j.view;rEdit=false;rshow()}if(!j.error){$("#rpin").value="";$("#rconf").value=""}toast(j.error?j.error:j.msg);if(!j.error&&b.pin&&cmd!=="autooff"&&cmd!=="off"&&!localStorage.getItem("oshi.tailtok")){fetch("/api/real",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({cmd:"unlock",pin:b.pin})}).then(r=>r.json()).then(k=>{if(k&&k.token){try{localStorage.setItem("oshi.tailtok",k.token)}catch(e){}rget()}}).catch(()=>{})}}catch(e){$("#rmsg").textContent="⚠ Couldn't reach the worker"}}
+$("#rauto").onclick=()=>{if(RV&&RV.auto)rcmd("autooff");else if(!$("#rpin").value){toast("Enter your PIN, then tap Auto-sell");$("#rpin").focus()}else rcmd("autoon")};
+["#rplus","#rbelow","#rper","#rday","#rmax","#rtiers","#skimAt"].forEach(id=>{const e=$(id);if(e)e.addEventListener("input",()=>rEdit=true)});
+$("#rcheck").onclick=()=>rcmd("check");$("#rsave").onclick=()=>rcmd("set");
+$("#ron").onclick=()=>{if(confirm("Turn on REAL MONEY? Oshi will place real orders on your Kalshi account."))rcmd("arm")};
+$("#rclear").onclick=()=>{if(!$("#rpin").value){toast("Enter your PIN, then tap Clear history");$("#rpin").focus();return}if(confirm("Clear the real-money history list? Nothing changes on Kalshi, and open real trades are kept."))rcmd("clearhist")};
+$("#roff").onclick=()=>{if(confirm("Turn real money OFF?"))rcmd("off")};
+
+rget();setInterval(rget,20000);
+// ===== 2.0.2: 📍 Entry watch (from the cloud engine): the price that would be a buy by her rules =====
+var sniperOn=true;const spBtn=()=>{const b=$("#snipe");if(b)b.textContent=sniperOn==="lock"?"🔒 Lock mode: only 85%+ calls":sniperOn?"🎯 Sniper mode: 70%+ calls":"📣 Every call mode"};
+$("#snipe").onclick=()=>{sniperOn=sniperOn===true?"lock":sniperOn==="lock"?false:true;spBtn();cloudPush({});toast(sniperOn==="lock"?"🔒 Lock: only her 85%+ calls go out":sniperOn?"🎯 Sniper: her 70%+ calls go out":"📣 Every call goes out")};spBtn();
+var watchOn=false;try{watchOn=localStorage.getItem("oshi.watch")==="1"}catch(e){}
+const wBtn=()=>{const b=$("#watchal");if(b)b.textContent="📍 Entry alerts: "+(watchOn?"On":"Off")};
+
+// 2.1.1: coin switches (saved in the cloud; BTC off by default)
+var COINSON={BTC:"test",ETH:true,SOL:true,XRP:true};try{const z=JSON.parse(localStorage.getItem("oshi.coins")||"null");if(z)COINSON=Object.assign(COINSON,z)}catch(e){}
+function coinBtns(){$$("#coinsw button").forEach(b=>{const m=COINSON[b.dataset.c];b.textContent=b.dataset.c+(m===true?" ✓":m==="test"?" 🧪":" ✕");b.className="btn"+(m===true?"":m==="test"?" ts":" r")})}
+$$("#coinsw button").forEach(b=>b.onclick=()=>{const c=b.dataset.c,m=COINSON[c];COINSON[c]=m===true?"test":m==="test"?false:true;try{localStorage.setItem("oshi.coins",JSON.stringify(COINSON))}catch(e){}coinBtns();cloudPush();toast(c+": "+(COINSON[c]===true?"on (calls)":COINSON[c]==="test"?"🧪 test (quiet, no calls)":"off"))});
+coinBtns();
+function watchUI(){const e=$("#watch");if(!e)return;const L=CLOUD.on?CLOUD.last||{}:{},rows=COINS.map(c=>{const x=L[c];if(!x||!x.entry||Date.now()/1000-(x.t||0)>90)return"";const en=x.entry,best=en.ep!=null?en.ep:en.ec;
+ return '<div class="chip" style="display:block;margin-top:6px">📍 <b class="'+(en.side==="UP"?"up":"dn")+'">'+c+" "+en.side+"</b> is a buy at <b>"+best+"¢</b> or less"+(en.ep!=null&&en.ec!=null&&en.ec!==en.ep?" (Classic "+en.ec+"¢)":"")+' <span class="mute">· now '+en.now+"¢</span></div>"}).join("");
+ e.innerHTML=rows?'<div class="mute" style="font-size:11.5px">📍 Entry watch · prices that would be a buy by her rules</div>'+rows:""}
+setInterval(watchUI,2000);
+// ===== 2.0.3: 🎯 Your trades. Cash out when Kalshi pays more than the trade is worth; hold when it's worth more than Kalshi pays. =====
+// "Worth" = her odds of winning right now (her model, every second). Same rule as her 💰 alert: sell when the bid, after the sell fee,
+// is at least 3¢ over her odds. Profit numbers include Kalshi's fees on the buy and the sell.
+const ytM=x=>(x>=0?"+":"-")+"$"+Math.abs(x).toFixed(2);
+function tradeCards(){const e=$("#mytr");if(!e)return;const now=Date.now()/1000,list=DB.open.filter(o=>o.closeAt>now);
+ if(!list.length){if(e.style.display!=="none")e.style.display="none";return}e.style.display="block";
+ const html='<div class="ph"><h2>🎯 Your trades</h2><span class="pill">live</span></div>'+list.map(o=>{const q=P[o.coin],left=o.closeAt-now,same=o.ticker===q.ticker,bid=same?(o.side==="UP"?q.yb:q.nb):null;
+  const pu=same?model(o.coin,left):null,pw=pu==null?null:(o.side==="UP"?pu:1-pu),t=Math.floor(left/60)+":"+String(Math.floor(left%60)).padStart(2,"0");
+  const tierB=(o.test?"🧪 test · ":"")+(o.tier==="classic"?"⚪ Classic":"💙 Ultimate"),col=o.side==="UP"?"up":"dn";
+  if(o.sold&&o.sell){return '<div class="yt"><div class="hd"><span><b class="'+(o.side==="UP"?"up":"dn")+'">'+o.coin+" "+o.side+'</b> · '+tierB+'</span><span class="mute">'+t+' left</span></div><div class="vd dn2"><b>✅ Oshi cashed out at '+o.sell.bid+'¢ · '+ytM(o.sell.pnl)+'</b>Bought at '+o.ask+'¢. Profit locked in. If you still hold it, selling now locks yours in too.</div></div>'}
+  let vd='<div class="vd wt"><b>⏳ Waiting for Kalshi\'s sell price…</b>Shows as soon as Kalshi has buyers.</div>',pnl=null;
+  if(bid!=null){const b=bid/100,net=b-.07*b*(1-b);pnl=sellPnl(o,bid);
+   if(pw==null)vd='<div class="vd wt"><b>Sell now: '+bid+'¢ ('+ytM(pnl)+')</b>Her odds are warming up (keep this page open a few seconds).</div>';
+   else{const w=Math.round(pw*100),sell=net>=pw+.03,hold=o.n*(1-o.ask/100)-.07*(o.ask/100)*(1-o.ask/100)*o.n;
+    if(sell&&pnl>=0)vd='<div class="vd co"><b>💰 CASH OUT · lock '+ytM(pnl)+'</b>Kalshi pays '+bid+'¢ but it\'s only worth about '+w+'¢ by her odds. Taking the profit is the smart move.</div>';
+    else if(sell)vd='<div class="vd cl"><b>↘ SELL to cut the loss · '+ytM(pnl)+'</b>Kalshi pays '+bid+'¢ but it\'s only worth about '+w+'¢ now. Selling loses less than it\'s likely to cost by holding.</div>';
+    else if(pw>=.5)vd='<div class="vd ho"><b>✋ HOLD · likely winner ('+w+'% chance)</b>Kalshi only pays '+bid+'¢ ('+ytM(pnl)+' if sold now) but it\'s worth about '+w+'¢. If it wins: '+ytM(hold)+'.</div>';
+    else if(pw>=.15)vd='<div class="vd cl"><b>⚠️ HOLD (losing) · '+w+'% chance it comes back</b>Selling now locks in '+ytM(pnl)+'. Kalshi pays '+bid+'¢, about what it\'s worth ('+w+'¢), so holding for the comeback costs little extra. If it comes back: '+ytM(hold)+'.</div>';
+    else vd='<div class="vd cl"><b>💀 NEARLY LOST · '+w+'% chance</b>Selling only gets back $'+Math.max(0,o.n*bid/100).toFixed(2)+' ('+ytM(pnl)+' total). Not much left to save. Only a late turn would win it ('+ytM(hold)+').</div>'}}
+  const R=(typeof RV!=="undefined"&&RV&&RV.pos)?RV.pos.find(p=>p.tk===o.ticker&&p.side===o.side):null;
+  const rl=R&&bid!=null?'<div class="rl">💵 Your real trade: '+R.n+' at '+Math.round(R.px*100)+'¢ → if sold now '+ytM(R.n*bid/100-.07*(bid/100)*(1-bid/100)*R.n-R.cost)+'</div>':"";
+  return '<div class="yt"><div class="hd"><span><b class="'+col+'">'+o.coin+" "+o.side+'</b> · '+tierB+'</span><span class="mute">'+t+' left</span></div>'+
+   '<div class="g"><div><small>Bought at</small><b>'+o.ask+'¢</b></div><div><small>Sell now at</small><b>'+(bid!=null?bid+"¢":"--")+'</b></div><div><small>Her odds now</small><b class="'+(pw==null?"":pw>=.5?"up":"dn")+'">'+(pw==null?"--":Math.round(pw*100)+"%")+'</b></div></div>'+vd+rl+
+   '<div class="rl mute">Her trade: '+o.n+' contracts ($'+(o.n*o.ask/100).toFixed(2)+'). Each 1¢ = $'+(o.n/100).toFixed(2)+'.</div></div>'}).join("");
+ if(e.innerHTML!==html)e.innerHTML=html}
+setInterval(tradeCards,1000);
+// ===== 2.6 Command Deck: coin rail, hero, Oshi's read, countdown dial, celebrations (looks only) =====
+const CICON={BTC:"₿",ETH:"Ξ",SOL:"◎",XRP:"✕"};
+$("#rail").addEventListener("click",e=>{const t=e.target.closest(".tile");if(!t)return;const i=COINS.indexOf(t.dataset.c);const b=$$("#coins button")[i];if(b&&!b.classList.contains("on"))b.click();deckUI()});
+function deckUI(){const now=Date.now()/1000;
+ // coin rail
+ $("#rail").innerHTML=COINS.map(c=>{const q=P[c],p=q.price?px(c):null,d=p!=null&&q.target!=null?p-q.target:null,left=Math.max(0,(q.closeAt||0)-now),mode=typeof COINSON!=="undefined"?COINSON[c]:true,
+   inT=(DB.open||[]).some(o=>o.coin===c&&!o.test&&o.closeAt>now);
+   const badge=inT?'<span class="t-badge">IN TRADE</span>':mode==="test"?'<span class="t-badge ts">🧪 TEST</span>':mode===false?'<span class="t-badge ts">OFF</span>':"";
+   return '<button class="tile c-'+c+(c===coin?" on":"")+'" data-c="'+c+'"><div class="t-h"><b><i>'+CICON[c]+'</i>'+c+'</b>'+badge+'</div><div class="t-p">'+(p!=null?"$"+f(p,c):"--")+'</div><div class="t-d '+(d==null?"mute":d>=0?"up":"dn")+'">'+(d==null?"waiting for target":(d>=0?"▲ ":"▼ ")+f(Math.abs(d),c))+'</div><div class="t-o"><span class="up">UP '+(q.yes??"--")+'¢</span><span class="dn">DN '+(q.no??"--")+'¢</span></div><div class="t-bar"><i style="width:'+Math.min(100,(900-left)/9).toFixed(1)+'%"></i></div></button>'}).join("");
+ // hero header + glow color
+ const tfN=tf<60?tf+"s":tf<900?"1m":tf<3600?"15m":"1h";$("#heroK").innerHTML="<b>"+coin+"</b> · "+tfN+" · "+(mode==="Smooth"?"Heikin Ashi":"Candles")+([0,6].includes(new Date().getDay())?" · 🌙 Weekend":"");
+ $("#hero").style.setProperty("--hc",{BTC:"#f7931a",ETH:"#8c8cff",SOL:"#14f195",XRP:"#5ec8ff"}[coin]);
+ // countdown dial
+ const tm=$(".timer");if(tm){const left=Math.max(0,P[coin].closeAt-now);tm.style.setProperty("--pct",(left/900).toFixed(4));tm.style.setProperty("--rc",left<60?"#ff5c8a":left<180?"#22d3ee":"#2de0cf")}
+ // Oshi's read for this coin
+ const d=D[coin]||{},L=(typeof CLOUD!=="undefined"&&CLOUD.on&&CLOUD.last)?CLOUD.last[coin]:null,why=(L&&L.why)||d.why||"Warming up…",o=(DB.open||[]).find(x=>x.coin===coin&&x.closeAt>now);
+ let ps0=d.ps,sd0=d.side;if(ps0==null){const lft=Math.max(1,P[coin].closeAt-now),pu=typeof model==="function"?model(coin,lft):null;if(pu!=null){sd0=pu>=.5?"UP":"DOWN";ps0=sd0==="UP"?pu:1-pu}}
+ if(o&&sd0&&ps0!=null&&o.side!==sd0){ps0=1-ps0}const side=o?o.side:sd0,ps=ps0!=null?ps0:null,ask=side==="UP"?P[coin].yes:side==="DOWN"?P[coin].no:null,edge=ps!=null&&ask!=null?ps-ask/100-.07*(ask/100)*(1-ask/100):null;
+ const cls=!side||ps==null?"wt":side==="UP"?"up":"dn",big=!side||ps==null?"SCAN":side;
+ const cm=typeof COINSON!=="undefined"?COINSON[coin]:true,status=o?(o.sold?"✅ CASHED OUT":o.test?"🧪 TEST TRADE":"🟢 IN TRADE"):cm==="test"?"🧪 TEST MODE":cm===false?"⛔ OFF":(/bought/i.test(why)?"🟢 BOUGHT":/paused/i.test(why)?"⏸ PAUSED":/setup|hold its side|forming/i.test(why)?"⏳ SETUP FORMING":"🔎 WATCHING");
+ $("#signal").innerHTML='<div class="sg-h"><b>🧠 Oshi\'s read · '+coin+'</b><span class="pill">'+status+'</span></div>'+
+  '<div class="sg-main"><div class="sg-side '+cls+'">'+big+(ps!=null?'<small>'+Math.round(ps*100)+'% sure</small>':"")+'</div><div class="mt">'+
+  '<div class="lb"><span>Her odds</span><b>'+(ps!=null?Math.round(ps*100)+"%":"--")+'</b></div><div class="br"><i style="width:'+(ps!=null?ps*100:0)+'%;background:linear-gradient(90deg,#2de0cf,#58c8ff)"></i></div>'+
+  '<div class="lb"><span>Kalshi price'+(side?" ("+side+")":"")+'</span><b>'+(ask!=null?ask+"¢":"--")+'</b></div><div class="br"><i style="width:'+(ask!=null?ask:0)+'%;background:linear-gradient(90deg,#22d3ee,#ff9f1a)"></i></div>'+
+  '<div class="lb" style="margin:0"><span>Edge after fees</span><b class="'+(edge==null?"":edge>=.08?"up":edge>=0?"":"dn")+'">'+(edge!=null?(edge>=0?"+":"")+Math.round(edge*100)+"¢":"--")+'</b></div></div></div>'+
+  '<div class="sg-why">'+(o?'<b>'+(o.tier==="classic"?"⚪ Classic":"💙 Ultimate")+' · '+o.side+' at '+o.ask+'¢</b> · see Your trades for cash-out':why)+'</div>'}
+setInterval(deckUI,1000);addEventListener('oshi:q',()=>{try{deckUI()}catch(e){}});setTimeout(deckUI,300);
+// celebrations: confetti on a win, gold flash + confetti on a cash-out
+function confetti(gold){const C=gold?["#22d3ee","#ffdd7a","#ff9f1a","#fff"]:["#2de0cf","#58c8ff","#8c8cff","#ff5c8a","#22d3ee","#3ee89a","#fff"];if(gold){const g=document.createElement("div");g.className="flash-gold";document.body.appendChild(g);setTimeout(()=>g.remove(),1300)}
+ for(let k=0;k<70;k++){const d=document.createElement("i");d.className="cf";d.style.left=Math.random()*100+"vw";d.style.background=C[k%C.length];d.style.setProperty("--dx",(Math.random()*120-60)+"px");d.style.setProperty("--r",(Math.random()*900-450)+"deg");d.style.animationDelay=Math.random()*.35+"s";d.style.width=(6+Math.random()*6)+"px";document.body.appendChild(d);setTimeout(()=>d.remove(),3000)}}
+try{new MutationObserver(()=>{const t=$("#toast").textContent||"";if(/^Won /.test(t))confetti(false);else if(/cashed out/i.test(t)&&/[+]\$/.test(t))confetti(true)}).observe($("#toast"),{childList:true,characterData:true,subtree:true})}catch(e){}
+(function(){const seen=new Set();let first=true;setInterval(()=>{for(const o of DB.open||[]){if(!o.sold||!o.sell)continue;const k=o.coin+"|"+o.ticker;if(seen.has(k))continue;seen.add(k);if(!first&&!o.test)toast("💰 Oshi cashed out "+o.coin+" "+o.side+" +$"+Math.abs(o.sell.pnl).toFixed(2))}first=false},1500)})();
+
+// ===== 2.6.2: cash-out guide ON the chart. Same rule as her 💰 Discord alert (up 10¢+ and Kalshi pays 3¢+ more than her odds). =====
+function cashVerdict(o){const q=P[o.coin],now=Date.now()/1000,left=o.closeAt-now;
+ if(o.sold&&o.sell)return{k:"sold",t:"✅ OSHI CASHED OUT at "+o.sell.bid+"¢ · "+(o.sell.pnl>=0?"+":"-")+"$"+Math.abs(o.sell.pnl).toFixed(2),s:"If you're still in, sell yours now to lock it in."};
+ if(o.ticker!==q.ticker||left<=0)return null;
+ const bid=o.side==="UP"?q.yb:q.nb;if(bid==null)return{k:"wait",t:"⏳ Waiting for Kalshi's sell price",s:""};
+ const pu=model(o.coin,Math.max(1,left));if(pu==null)return{k:"wait",t:"⏳ Reading the market…",s:"Sell now: "+bid+"¢"};
+ const pw=o.side==="UP"?pu:1-pu,b=bid/100,net=b-.07*b*(1-b),pnl=sellPnl(o,bid),w=Math.round(pw*100),m=(pnl>=0?"+":"-")+"$"+Math.abs(pnl).toFixed(2);
+ if(bid>=o.ask+10&&net>=pw+.03)return{k:"cash",t:"💰 CASH OUT NOW · "+bid+"¢ · "+m,s:"Kalshi pays more than it's worth ("+w+"%). Take the profit."};
+ if(net>=pw+.03&&pnl<0&&pw>=.15)return{k:"cut",t:"↘ SELL TO CUT THE LOSS · "+bid+"¢ · "+m,s:"It's only worth about "+w+"¢ now."};
+ if(pw<.15)return{k:"lost",t:"💀 NEARLY LOST · "+w+"% chance",s:"Selling only gets back $"+(o.n*bid/100).toFixed(2)+"."};
+ if(pw<.5)return{k:"warn",t:"⚠️ HOLD (losing) · "+w+"% it comes back",s:"Selling now: "+m+"."};
+ return{k:"hold",t:"✋ HOLD · "+w+"% sure · worth ~"+w+"¢",s:"Kalshi pays "+bid+"¢ ("+m+" if sold). Riding it."}}
+function cashUI(){const cw=$("#cw");if(!cw)return;let el=$("#cashbar");if(!el){el=document.createElement("div");el.id="cashbar";cw.parentNode.insertBefore(el,cw)}
+ const now=Date.now()/1000,o=(DB.open||[]).find(x=>x.coin===coin&&!x.test&&x.closeAt>now);
+ if(!o){el.style.display="none";cw.classList.remove("cashgo");return}
+ const v=cashVerdict(o)||{k:"wait",t:"",s:""},q=P[coin],p=q.price?px(coin):null,need=o.side==="UP"?"▲ above":"▼ below",d=p!=null?(o.side==="UP"?p-o.target:o.target-p):null;
+ const html='<div class="cb-top"><b>'+v.t+'</b>'+(v.s?'<span>'+v.s+'</span>':'')+'</div><div class="cb-need">'+(o.tier==="classic"?"⚪":"💙")+' '+o.coin+' '+o.side+' @ '+o.ask+'¢ · you need '+need+' $'+f(o.target,coin)+(d!=null?' · <b class="'+(d>=0?"up":"dn")+'">'+(d>=0?"✅ winning by $":"❌ losing by $")+f(Math.abs(d),coin)+'</b>':'')+'</div>';
+ const sellK=v.k==="cash"||v.k==="cut"||v.k==="sold",ku="https://kalshi.com/markets/kx"+o.coin.toLowerCase()+"15m",sd=o.side==="UP"?"Yes / Up":"No / Down";
+ const html2=html+'<a class="cb-tail'+(sellK?" sell":"")+'" href="'+ku+'" target="_blank" rel="noopener">'+(sellK?"💰 Sell on Kalshi · "+sd:"👉 Tail on Kalshi · "+sd+(o.maxp?" · up to "+o.maxp+"¢":""))+'</a>';
+ el.className="cb-"+v.k;el.style.display="block";if(el.innerHTML!==html2)el.innerHTML=html2;cw.classList.toggle("cashgo",v.k==="cash"||v.k==="sold")}
+setInterval(cashUI,1000);addEventListener('oshi:q',()=>{try{cashUI()}catch(e){}});
+
+// ===== 2.7 BLAZE: today's scoreboard (looks only) =====
+(function(){const deck=document.querySelector(".deck");if(!deck)return;const sb=document.createElement("section");sb.id="score";sb.className="score";deck.insertBefore(sb,deck.firstChild);})();
+function scoreUI(){const el=$("#score");if(!el)return;const T=todays().filter(t=>!t.test),w=T.filter(t=>t.won).length,l=T.length-w,p=T.reduce((s,t)=>s+t.pnl,0),wr=T.length?w/T.length:0;
+ let st=0;for(let i=T.length-1;i>=0&&T[i].won;i--)st++;
+ const all=DB.trades.filter(t=>!t.test),aw=all.filter(t=>t.won).length,ap=all.reduce((s,t)=>s+t.pnl,0),co=T.filter(t=>t.sold).length;
+ const W=T.filter(t=>t.won),L=T.filter(t=>!t.won),avW=W.length?W.reduce((s,t)=>s+t.pnl,0)/W.length:0,avL=L.length?L.reduce((s,t)=>s+t.pnl,0)/L.length:0;
+ const m=v=>(v>=0?"+":"-")+"$"+Math.abs(v).toFixed(2);
+ const html='<div class="sc-ring" style="--wr:'+(wr*360).toFixed(1)+'deg"><b>'+(T.length?Math.round(wr*100)+"%":"--")+'</b><small>win rate</small></div>'+
+  '<div class="sc-main"><small>TODAY</small><span class="sc-rank">'+(T.length<5?"":wr>=.8?"👑 LEGENDARY":wr>=.7?"💎 ELITE":wr>=.6?"🔥 HOT":wr>=.5?"⚔️ GRIND":"🧊 COLD")+'</span><div class="sc-pnl '+(p>=0?"pos":"neg")+'">'+m(p)+'</div><div class="sc-rec"><span class="up">'+w+'W</span> · <span class="dn">'+l+'L</span>'+(st>=2?' · <span class="sc-fire">🔥 '+st+' in a row</span>':"")+'</div><div class="sc-snp">'+(sniperOn==="lock"?"🔒 Lock ":"🎯 Sniper ")+(()=>{const z=T.filter(t=>t.p>=(sniperOn==="lock"?.85:.7)),zw=z.filter(t=>t.won).length,zp=z.reduce((a,t)=>a+t.pnl,0);return zw+'-'+(z.length-zw)+' · '+m(zp)})()+'</div></div>'+
+  '<div class="sc-side"><div><small>avg win</small><b class="up">'+(W.length?m(avW):"--")+'</b></div><div><small>avg loss</small><b class="dn">'+(L.length?m(avL):"--")+'</b></div><div><small>all-time</small><b class="'+(ap>=0?"up":"dn")+'">'+aw+'-'+(all.length-aw)+' · '+m(ap)+'</b></div></div>';
+ if(el.innerHTML!==html)el.innerHTML=html;el.classList.toggle("hot",st>=3)}
+setInterval(scoreUI,2000);setTimeout(scoreUI,400);
+
+let nT=0;
+// 2.2.7: open on the coin / timeframe / style you had, then load that coin first
+(function(){try{const v=JSON.parse(localStorage.getItem("oshi.view")||"null");if(!v)return;const pick=(id,i)=>{const b=$$(id+" button")[i];if(b&&!b.classList.contains("on"))b.click()};
+ const ci=COINS.indexOf(v.coin);if(ci>=0)pick("#coins",ci);const ti=[5,15,60,900,3600].indexOf(v.tf);if(ti>=0)pick("#tfs",ti);if(v.mode==="Smooth"&&v.m40)pick("#styles",0);else pick("#styles",1)}catch(e){}})();
+// 2.2.7: back from Safari / home screen / lock screen: reconnect, rebuild the chart from fresh candles, refresh everything now
+let hidAt=0;
+function resumeNow(away){try{if(!ws||ws.readyState>1){try{ws&&ws.close()}catch(e){}connect()}}catch(e){connect()}
+ if(away>3000){COINS.forEach(c=>{S1[c]=[];C[c][5]=[];C[c][15]=[]});CHT.hist={};CHT.own={};CHT.live={};CHT.fz={};CHT.key="";CHT.dirty=1;if(typeof FL==="object")for(const k in FL)delete FL[k]}
+ poll(coin);setTimeout(()=>COINS.filter(c=>c!==coin).forEach(poll),300);if(typeof cloudSync==="function")cloudSync();if(typeof rget==="function")rget();for(const k in HL)delete HL[k];hLoad(coin,tf);CHT.key=""}
+document.addEventListener("visibilitychange",()=>{if(document.hidden){hidAt=Date.now();return}resumeNow(hidAt?Date.now()-hidAt:0)});
+window.addEventListener("pageshow",e=>{if(e.persisted)resumeNow(99999)});
+window.addEventListener("online",()=>resumeNow(99999));
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
+connect();poll(coin);setTimeout(()=>COINS.filter(c=>c!==coin).forEach(poll),200);requestAnimationFrame(frame);
+setInterval(()=>{nT++;const q=P[coin],late=q.closeAt-Date.now()/1000<=60;if(!document.hidden&&(nT%2===0||late))poll(coin);if(nT%6===0&&!document.hidden)COINS.filter(c=>c!==coin).forEach(poll);{const rs=ws?ws.readyState:3;if(rs>=2&&!wsTimer)wsReconn();else if(rs===1&&q&&q.tickAt&&Date.now()-q.tickAt>45000&&!wsTimer){try{ws.close()}catch(e){}}}engine()},1000);
+setInterval(info,250);setInterval(render,1500);info();render();
+(function(){try{const z=JSON.parse(localStorage.getItem("oshi.arm3"));if(z){armed=!!z.a;eng=z.e||0}else{armed=true;eng=1;saveArm()}armUI()}catch(e){}})();
+
+function _oUnb64u(s){s=String(s).replace(/-/g,'+').replace(/_/g,'/');var pad='='.repeat((4-s.length%4)%4);var raw=atob(s+pad);var a=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)a[i]=raw.charCodeAt(i);return a;}async function oshiPushOn(){if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){alert('Add Oshi to your Home Screen first: tap Share, then Add to Home Screen, open it from the new icon, then try again.');return;}try{var perm=await Notification.requestPermission();if(perm!=='granted'){alert('Notifications not allowed. Turn them on in iPhone Settings, Oshi, Notifications.');return;}var reg=await navigator.serviceWorker.ready;var kr=await fetch('/api/push/key').then(function(r){return r.json();});var sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:_oUnb64u(kr.key)});var r=await fetch('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(sub)});alert(r.ok?'Phone alerts are ON. Tap Send test to check it.':'Could not save. Try again.');}catch(e){alert('Could not turn on alerts: '+(e&&e.message||e));}}async function oshiPushTest(){try{var r=await fetch('/api/push/test',{method:'POST'});var d=await r.json();alert(d.sent>0?('Test sent to '+d.sent+' device(s). Check your notifications.'):(d.why||'Nothing sent.'));}catch(e){alert('Test failed: '+(e&&e.message||e));}}</script></body></html>
+
+/* ===== ADDON_JS ===== */
+
+// ---------- 5.1.2: back to Oshi's ORIGINAL look (Classic) by default, once; every other look stays in Settings → Look ----------
+// 5.1.8: Classic is the only look now (Aurora, Frost + snow, Neon and Orbit were removed; Glow's layout code stays only because it builds the tidy sub-tabs)
+try{const set=(k,v)=>localStorage.setItem(k,v);set("oshi.cl1","1");set("oshi.theme","classic");set("oshi.glowSeen","1");set("oshi.neonSeen","1");set("oshi.frostSeen","1");set("oshi.orbitSeen","1");set("oshi.ox1","1");set("oshi.orbOn","0");set("oshi.snow","0")}catch(e){}
+const SMODE=()=>{try{return localStorage.getItem("oshi.strict")==="1"}catch(e){return false}};
+// ===== OSHI 3.0 add-on: 🎮 Practice (fake money) + 🧑‍🏫 Coach + 🔊 Voice calls + 📊 RSI =====
+(function(){
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
+const pc=x=>Math.round(x*100)+"%";
+const mmss=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
+const usd=v=>(v<0?"-":"")+"$"+Math.abs(v).toFixed(2);
+const sgn=v=>(v<0?"-":"+")+"$"+Math.abs(v).toFixed(2);
+const NAME={BTC:"Bitcoin",ETH:"Ethereum",SOL:"Solana",XRP:"X R P"};
+const fee=(a,n)=>.07*a*(1-a)*n;
+
+// ---------- chart reads ----------
+function rsi(c,n){n=n||14;const k=(C[c]&&C[c][60])||[];if(k.length<n+2)return null;const cl=k.slice(-(n+1)).map(x=>x.c);let g=0,l=0;
+ for(let i=1;i<cl.length;i++){const d=cl[i]-cl[i-1];if(d>0)g+=d;else l-=d}if(g+l===0)return 50;if(l===0)return 100;return Math.round(100-100/(1+g/l))}
+function flips(c){const k=((C[c]&&C[c][60])||[]).slice(-13);if(k.length<13)return null;let n=0;for(let i=1;i<k.length;i++)if((k[i].c>=k[i].o)!==(k[i-1].c>=k[i-1].o))n++;return n}
+function maxPay(ps){for(let c=78;c>=1;c--){const a=c/100;if(ps-a-fee(a,1)>=.08)return c}return null}
+
+// ---------- 🧑‍🏫 the Coach: grades an entry the same way Oshi thinks ----------
+function coachRead(c,side){
+ const q=P[c],left=(q.closeAt||0)-Date.now()/1000,pu=typeof model==="function"?model(c,Math.max(1,left)):null;
+ if(pu==null||q.target==null||!q.price)return{grade:"W",side:side||null,pros:[],cons:["Oshi is still reading "+c+" — give it a few seconds."],score:0};
+ const best=pu>=.5?"UP":"DOWN";side=side||best;
+ const ps=side==="UP"?pu:1-pu,ask=side==="UP"?q.yes:q.no;
+ if(ask==null)return{grade:"W",side,ps,pros:[],cons:["Kalshi has no price for "+side+" yet."],score:0};
+ const a=ask/100,edge=ps-a-fee(a,1),e=Math.round(edge*100),pros=[],cons=[];let s=0;
+ if(ps>=.7){s+=2;pros.push("Oshi is "+pc(ps)+" sure "+side+" wins.")}else if(ps>=.6){s+=1;pros.push("Oshi leans "+side+" ("+pc(ps)+").")}
+ else if(ps>=.5)cons.push("Only "+pc(ps)+" sure — that’s close to a coin flip.");else{s-=3;cons.push("Oshi thinks "+side+" LOSES (only "+pc(ps)+"). You’d be betting against her read.")}
+ if(edge>=.10){s+=2;pros.push("Cheap price: +"+e+"¢ edge after fees.")}else if(edge>=.04){s+=1;pros.push("Small edge: +"+e+"¢ after fees.")}
+ else if(edge>=0)cons.push("Almost no edge ("+e+"¢) — the price already knows what Oshi knows.");else{s-=2;cons.push("Overpriced: "+ask+"¢ for a "+pc(ps)+" chance = "+e+"¢ after fees.")}
+ if(ask>78){s-=1;cons.push("At "+ask+"¢ you risk "+ask+"¢ to win "+(100-ask)+"¢. One loss erases several wins.")}else if(ask<35)cons.push("Longshot ("+ask+"¢): pays big but wins rarely. Not a strategy.");
+ if(left>660){s-=1;cons.push("Too early ("+mmss(left)+" left) — prices swing a lot. Oshi waits until under 11:00.")}
+ else if(left<120){s-=1;cons.push("Under 2 min left — no time to cash out if it turns.")}else pros.push("Good timing: "+mmss(left)+" left.");
+ const fl=typeof flowFor==="function"?flowFor(c,side):null;
+ if(fl!=null){if(fl>=.2){s+=1;pros.push("Buyers/sellers are with "+side+" ("+pc(fl)+" net).")}else if(fl<=-.2){s-=1;cons.push("Money is flowing AGAINST "+side+" ("+pc(-fl)+" net).")}}
+ const tr=typeof trendAt==="function"?trendAt(c):null;
+ if(tr!=null){if(side==="UP"?tr>=q.target:tr<q.target){s+=1;pros.push("Chart trend points "+side+" at the close.")}else{s-=1;cons.push("Chart trend points the other way.")}}
+ const fp=flips(c);if(fp!=null&&fp>=6){s-=1;cons.push("Choppy market ("+fp+" color flips in 12 min). Trends fake out here — real money sits these out.")}
+ const r=rsi(c);if(r!=null){if(side==="UP"&&r>=75){s-=.5;cons.push("RSI "+r+": overbought — UP may be stretched.")}else if(side==="DOWN"&&r<=25){s-=.5;cons.push("RSI "+r+": oversold — DOWN may be stretched.")}
+  else if(side==="UP"&&r<=30)pros.push("RSI "+r+": oversold — room to bounce UP.");else if(side==="DOWN"&&r>=70)pros.push("RSI "+r+": overbought — room to drop.")}
+ const d=px(c)-q.target;if((side==="UP")===(d>=0))pros.push("Price is already on the "+side+" side of the target.");else cons.push("Price is on the wrong side of the target — it still has to cross $"+f(q.target,c)+".");
+ const grade=s>=5?"A":s>=3?"B":s>=1?"C":"F";
+ return{grade,side,ps,ask,edge,left,score:s,pros,cons,max:maxPay(ps),best};
+}
+const GL={A:"✅ A · strong entry",B:"👍 B · decent entry",C:"⚠️ C · risky",F:"❌ F · skip it",W:"⏳ waiting"};
+const GC={A:"up",B:"up",C:"",F:"dn",W:"mute"};
+function coachBox(cr,title){
+ return '<div class="say"><span class="ic">🧑‍🏫</span><div style="flex:1"><b>'+(title?title+" · ":"")+'<span class="'+GC[cr.grade]+'">'+GL[cr.grade]+'</span></b>'+
+  (cr.pros.length?'<span style="display:block;margin-top:4px">'+cr.pros.map(x=>"✔ "+x).join("<br>")+'</span>':"")+
+  (cr.cons.length?'<span style="display:block;margin-top:4px;color:#ff9dbb">'+cr.cons.map(x=>"✖ "+x).join("<br>")+'</span>':"")+
+  (cr.max!=null&&cr.grade!=="W"?'<span style="display:block;margin-top:4px">💡 Fair max to pay for '+cr.side+': <strong>'+cr.max+'¢</strong>'+(cr.ask!=null?" (now "+cr.ask+"¢)":"")+'</span>':"")+'</div></div>';
+}
+function bestMove(c){const cr=coachRead(c,null);if(cr.grade==="W")return"⏳ Reading "+c+"…";
+ if(cr.grade==="A"||cr.grade==="B")return"🟢 Best move: <b class=\""+(cr.side==="UP"?"up":"dn")+"\">"+c+" "+cr.side+"</b> at "+cr.ask+"¢ (don’t pay over "+cr.max+"¢) · grade "+cr.grade;
+ return"✋ Best move on "+c+": <b>WAIT</b> — "+(cr.cons[0]||"no clean edge yet")}
+
+// ---------- 🔊 voice calls ----------
+let VOICE=LS("oshi.voice")==="1",seeded=false;const SPOKE={};let lastK=null;
+function pickVoice(){try{const vs=speechSynthesis.getVoices();return vs.find(x=>/Samantha|Ava|Allison|Google US English|Microsoft Aria|Jenny/i.test(x.name))||vs.find(x=>/^en[-_]US/i.test(x.lang))||vs.find(x=>/^en/i.test(x.lang))}catch(e){return null}}
+function say(t,force){if((!VOICE&&!force)||!window.speechSynthesis)return;try{const u=new SpeechSynthesisUtterance(t);const v=pickVoice();if(v)u.voice=v;u.rate=1;u.pitch=1.05;speechSynthesis.speak(u)}catch(e){}}
+function vBtn(){const b=document.getElementById("vbtn");if(b){b.textContent=VOICE?"🔊":"🔇";b.title=VOICE?"Voice calls on":"Voice calls off";b.style.borderColor=VOICE?"var(--up)":""}}
+function voiceWatch(){
+ const open=(DB.open||[]).filter(o=>o&&!o.test),T=(DB.trades||[]).filter(t=>t&&!t.test),lt=T[T.length-1],lk=lt?lt.coin+"|"+lt.ticker:null;
+ if(!seeded){open.forEach(o=>{SPOKE[o.coin+"|"+o.ticker]=1;if(o.sold)SPOKE["S"+o.coin+"|"+o.ticker]=1});lastK=lk;seeded=true;return}
+ for(const o of open){const k=o.coin+"|"+o.ticker;
+  if(!SPOKE[k]){SPOKE[k]=1;if(Date.now()/1000-(o.ts||0)<180)say((o.tier==="plus"?"Oshi plus call. ":"Classic call. ")+NAME[o.coin]+" "+(o.side==="UP"?"up":"down")+", "+o.ask+" cents, "+Math.round((o.p||0)*100)+" percent sure.")}
+  if(o.sold&&o.sell&&!SPOKE["S"+k]){SPOKE["S"+k]=1;say("Cash out "+NAME[o.coin]+" "+(o.side==="UP"?"up":"down")+" now, at "+o.sell.bid+" cents.")}}
+  if(lk&&lk!==lastK){const t=lt;say((t.won?"Won ":"Lost ")+NAME[t.coin]+". "+(t.pnl>=0?"Plus ":"Minus ")+Math.abs(t.pnl).toFixed(0)+" dollars.")}
+ lastK=lk}
+
+// ---------- 🎮 practice wallet ----------
+let PR=null;try{PR=JSON.parse(LS("oshi.practice"))}catch(e){}
+if(!PR||typeof PR.bal!=="number")PR={bal:1000,start:1000,open:[],hist:[]};
+const prSave=()=>LS("oshi.practice",JSON.stringify(PR));
+function prBuy(side){const c=coin,q=P[c],ask=side==="UP"?q.yes:q.no,left=(q.closeAt||0)-Date.now()/1000;
+ if(ask==null||!q.ticker||q.ticker==="n/a"){toast("No Kalshi price yet");return}
+ if(left<20){toast("This round is closing — wait for the next one");return}
+ const bet=+document.getElementById("prBet").value;if(!(bet>0)){toast("Enter a bet in $");return}
+ if(bet>PR.bal){toast("Not enough practice cash");return}
+ const a=ask/100,n=Math.floor(bet/(a+fee(a,1)));if(n<1){toast("Bet is too small for one contract");return}
+ const cost=n*a+fee(a,n),cr=coachRead(c,side);PR.bal-=cost;
+ PR.open.push({id:Date.now(),coin:c,side,ask,n,cost,target:q.target,ticker:q.ticker,closeAt:q.closeAt,ts:Date.now()/1000,grade:cr.grade,ps:cr.ps==null?null:Math.round(cr.ps*100),left:Math.round(left)});
+ prSave();toast("🎮 Practice: bought "+c+" "+side+" ×"+n+" at "+ask+"¢ · grade "+cr.grade);
+ say("Practice "+NAME[c]+" "+(side==="UP"?"up":"down")+". Coach grade "+cr.grade+".");prUI()}
+function prReview(o,won,how,pnl){const g=o.grade,good=g==="A"||g==="B";
+ if(how==="sold")return pnl>=0?(good?"Smart: good entry AND you locked the profit early.":"You got out with profit — nice save on a weak entry. Next time wait for an A/B setup."):(good?"You cut a good entry. Only cut when Oshi’s odds drop under ~30% — otherwise let A/B trades work.":"Cutting a bad entry is the right reflex. Better: don’t take grade "+g+" setups at all.");
+ if(won)return good?"Textbook. Good entry and it paid. Repeat exactly this.":"You won, but it was luck — this entry was grade "+g+". Don’t let lucky wins teach bad habits.";
+ return good?"Good entry, bad luck. Even 70% calls lose about 3 in 10. Same size, keep going.":"This was a trap from the start (grade "+g+"). Skip setups like this one."}
+function prClose(o,won,how,pnl,px2){PR.open=PR.open.filter(x=>x.id!==o.id);
+ PR.hist.push({coin:o.coin,side:o.side,ask:o.ask,n:o.n,grade:o.grade,won,how,pnl,px:px2,t:Date.now(),note:prReview(o,won,how,pnl)});
+ if(PR.hist.length>300)PR.hist.shift();prSave();toast((won?"🎮 Practice WON ":"🎮 Practice lost ")+o.coin+" "+sgn(pnl));
+ say((won?"Practice win. ":"Practice loss. ")+prReview(o,won,how,pnl))}
+function prSell(id){const o=PR.open.find(x=>x.id===id);if(!o)return;const q=P[o.coin],bid=o.side==="UP"?q.yb:q.nb;
+ if(o.ticker!==q.ticker||bid==null){toast("No buyer on Kalshi right now");return}
+ const b=bid/100,got=o.n*b-fee(b,o.n),pnl=got-o.cost;PR.bal+=got;prClose(o,pnl>0,"sold",pnl,bid);prUI()}
+function prSettle(){const now=Date.now()/1000;let ch=false;
+ for(const o of PR.open.slice()){if(now<o.closeAt+5)continue;
+  const kr=typeof kres==="function"?kres(o.ticker):null;
+  if(kr&&kr.result){const won=(o.side==="UP")===(kr.result==="yes"),pay=won?o.n:0;PR.bal+=pay;prClose(o,won,"held",pay-o.cost,null);ch=true;continue}
+  if(now-o.closeAt>1800){const k=((C[o.coin]&&C[o.coin][60])||[]).filter(x=>x.t>=o.closeAt-60&&x.t<o.closeAt);
+   if(k.length){const fin=k.reduce((s,x)=>s+x.c,0)/k.length+(P[o.coin].basis||0),won=o.side==="UP"?fin>=o.target:fin<o.target,pay=won?o.n:0;PR.bal+=pay;prClose(o,won,"held",pay-o.cost,null);ch=true}
+   else if(now-o.closeAt>7200){PR.bal+=o.cost;PR.open=PR.open.filter(x=>x.id!==o.id);prSave();toast("🎮 Practice trade refunded (no result)");ch=true}}}
+ if(ch)prUI()}
+
+// ---------- page parts ----------
+const css=document.createElement("style");css.textContent=`
+#tlMsg{word-break:break-word;overflow-wrap:anywhere}
+#vbtn{border:1px solid var(--line);background:#0c214255;color:var(--ink);border-radius:8px;width:30px;height:26px;font-size:14px;cursor:pointer;padding:0}
+#coachMini{padding:12px 14px;font-size:12.5px;line-height:1.45}
+#rsiBox{margin-top:8px}
+.pr-grade{display:inline-block;font:800 11px Inter,sans-serif;padding:2px 7px;border-radius:6px;border:1px solid var(--line);margin-left:6px}
+.pr-lesson b{display:block}.pr-lesson span{font-size:12px;color:var(--mute)}
+#prTv table,#prTv tr,#prTv td,#prTv th{border:0!important;padding:0!important;margin:0!important;background:none!important;width:auto;font-size:inherit;white-space:normal}
+#prTv canvas{border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;max-width:none;height:auto;width:auto}
+nav button{min-width:0;font-size:8.5px!important;letter-spacing:0!important}nav button i{font-size:17px}`;document.head.appendChild(css);
+
+// voice button in the header
+(function(){const m=document.getElementById("mode");if(!m)return;const b=document.createElement("button");b.id="vbtn";b.onclick=()=>{VOICE=!VOICE;LS("oshi.voice",VOICE?"1":"0");vBtn();if(VOICE)say("Voice calls on. I will read every call out loud.",true);else{try{speechSynthesis.cancel()}catch(e){}}toast(VOICE?"🔊 Voice calls ON":"🔇 Voice calls off")};m.parentNode.insertBefore(b,m);vBtn()})();
+// RSI + chop box under the chart chips
+(function(){const ch=document.getElementById("chips");if(!ch)return;const d=document.createElement("div");d.id="rsiBox";ch.after(d)})();
+// coach line on the Trade tab, under Oshi's read
+(function(){const s=document.getElementById("signal");if(!s)return;const d=document.createElement("div");d.className="card";d.id="coachMini";s.after(d)})();
+
+// the Practice tab
+(function(){const nav=document.querySelector("nav");if(!nav)return;const m=document.createElement("main");m.id="practice";m.className="view";
+ m.innerHTML=`<div class="sect">🎮 Practice · fake money, real prices</div>
+<div class="panel"><div class="ph"><h2>💰 Practice wallet</h2><span class="pill" id="prRank">rookie</span></div>
+<div class="sc"><div><small>Cash</small><span class="n" id="prCash">--</span><small id="prCashB"></small></div><div><small>Profit</small><span class="n" id="prPnl">--</span><small id="prPnlB"></small></div><div><small>Won</small><span class="n" id="prWr">--</span><small id="prWrB"></small></div></div>
+<p class="mute" id="prGrad" style="font-size:12px;margin-top:10px"></p></div>
+<div class="panel"><div class="ph"><h2>🎯 Make a practice trade</h2><span class="pill" id="prClock">--</span></div>
+<div class="seg" id="prCoins"><button>BTC</button><button>ETH</button><button>SOL</button><button>XRP</button></div>
+<div id="prMkt" style="font-size:12.5px;margin:8px 2px"></div>
+<div class="row"><span>Bet ($)</span><input class="inp" id="prBet" type="number" min="1" inputmode="decimal" value="10"></div>
+<div style="display:flex;gap:8px;margin-top:8px"><button class="btn" id="prUp">BUY UP</button><button class="btn r" id="prDn">BUY DOWN</button></div>
+<p class="mute" style="font-size:11px;margin-top:6px">Live Kalshi prices and Kalshi’s real result. Fees are counted. No real money ever moves here.</p></div>
+<div class="panel"><div class="ph"><h2>🧑‍🏫 Coach · should I enter?</h2><span class="pill">live</span></div><div id="prBest" style="font-size:13px;margin:0 2px 6px"></div><div id="prCoach"></div></div>
+<div class="panel"><div class="ph"><h2>📂 Open practice trades · when to exit</h2></div><div id="prOpen"></div></div>
+<div class="panel"><div class="ph"><h2>📝 Coach’s review</h2></div><div id="prHist"></div></div>
+<div class="panel"><div class="ph"><h2>📊 Grades vs results</h2></div><div id="prGrades"></div><p class="note" style="text-align:left">If A/B grades win more than C/F, the coach is working — and so are you. Follow the grades.</p></div>
+<div class="panel"><div class="ph"><h2>🛡 Real-money discipline</h2></div><div id="prDisc"></div></div>
+<div class="panel"><div class="ph"><h2>📚 Lessons</h2></div>
+<div class="say pr-lesson"><span class="ic">1️⃣</span><div><b>The price IS the odds</b><span>62¢ means the crowd says 62%. You win $1 per contract. You only profit if you’re right more often than the price says — after fees.</span></div></div>
+<div class="say pr-lesson"><span class="ic">2️⃣</span><div><b>Enter only on A/B grades</b><span>Oshi 70%+ sure, +8¢ edge or better, 2–11 min left, chart and money flow agree, not choppy.</span></div></div>
+<div class="say pr-lesson"><span class="ic">3️⃣</span><div><b>Never chase</b><span>If the price ran past the coach’s “fair max”, skip it. Missing a trade costs $0. Overpaying costs money.</span></div></div>
+<div class="say pr-lesson"><span class="ic">4️⃣</span><div><b>Exit rules</b><span>💰 Cash out when Kalshi pays more than it’s worth. ✋ Hold when Oshi’s odds are higher than the bid. ✂️ Cut only when odds fall under ~30% with time running out.</span></div></div>
+<div class="say pr-lesson"><span class="ic">5️⃣</span><div><b>Risk rules (do these first)</b><span>Real money: $1–2 a trade, daily loss cap $5–10, stop after 3 losses in a row, one or two trades at a time. Pass the 🎓 practice test before going bigger.</span></div></div>
+<div class="say pr-lesson"><span class="ic">6️⃣</span><div><b>Big wins, small losses</b><span>Buying at 85¢ risks 85 to win 15 — one loss erases 5 wins. The sweet spot is 50–74¢.</span></div></div></div>
+<button class="btn" id="prReset" style="width:100%;margin-top:12px">Reset practice wallet to $1,000</button>`;
+ nav.parentNode.insertBefore(m,nav);
+ const nb=document.createElement("button");nb.dataset.v="practice";nb.innerHTML="<i>🎮</i>Practice";nb.onclick=()=>{go("practice");prUI()};
+ const live=nav.querySelector('button[data-v="livefeed"]');(live||nav.querySelector("button")).after(nb);
+ document.getElementById("prUp").onclick=()=>prBuy("UP");document.getElementById("prDn").onclick=()=>prBuy("DOWN");
+ document.getElementById("prReset").onclick=()=>{if(confirm("Reset the practice wallet to $1,000 and clear practice history?")){PR={bal:1000,start:1000,open:[],hist:[]};prSave();prUI()}};
+ const saved=+LS("oshi.prbet");if(saved>0)document.getElementById("prBet").value=saved;
+ document.getElementById("prBet").addEventListener("input",e=>LS("oshi.prbet",e.target.value));
+ document.querySelectorAll("#prCoins button").forEach((b,i)=>b.onclick=()=>{const cb=document.querySelectorAll("#coins button")[i];if(cb&&!cb.classList.contains("on"))cb.click();prUI()});
+ document.getElementById("prOpen").addEventListener("click",e=>{const b=e.target.closest("[data-sell]");if(b)prSell(+b.dataset.sell)});
+})();
+
+function prUI(){const pg=document.getElementById("practice");if(!pg||!pg.classList.contains("on"))return;
+ const H=PR.hist,w=H.filter(x=>x.won).length,eq=PR.bal+PR.open.reduce((s,o)=>s+o.cost,0),pnl=eq-PR.start;
+ const set=(id,v,c)=>{const e=document.getElementById(id);if(e){if(e.innerHTML!==v)e.innerHTML=v;if(c!=null)e.className=c}};
+ set("prCash",usd(PR.bal),"n");set("prCashB",PR.open.length?usd(eq)+" with open trades":"ready to trade");
+ set("prPnl",sgn(pnl),"n "+(pnl>=0?"up":"dn"));set("prPnlB","started "+usd(PR.start));
+ set("prWr",H.length?pc(w/H.length):"--","n");set("prWrB",w+" of "+H.length);
+ const L=H.slice(-30),lw=L.filter(x=>x.won).length,lp=L.reduce((s,x)=>s+x.pnl,0),ab=L.filter(x=>x.grade==="A"||x.grade==="B").length;
+ const ready=L.length>=30&&lw/L.length>=.6&&lp>0&&ab/L.length>=.7;
+ set("prRank",ready?"🎓 graduated":H.length>=10?"📈 learning":"🐣 rookie");
+ set("prGrad",ready?"🎓 <b class=\"up\">Practice test passed.</b> Last 30: "+lw+"-"+(30-lw)+", "+sgn(lp)+", "+ab+" A/B entries. You’re ready for small real trades ($1–2) — keep the same rules.":
+  "🎓 <b>Practice test:</b> last 30 trades need 60%+ wins, a profit, and 70%+ A/B entries. Now: "+L.length+"/30 trades · "+(L.length?pc(lw/L.length):"--")+" won · "+sgn(lp)+" · "+(L.length?pc(ab/L.length):"--")+" A/B.");
+ document.querySelectorAll("#prCoins button").forEach(b=>b.classList.toggle("on",b.textContent===coin));
+ const q=P[coin],left=(q.closeAt||0)-Date.now()/1000,d=q.target!=null&&q.price?px(coin)-q.target:null;
+ set("prClock",mmss(left)+" left");
+ set("prMkt",q.price?"<b>"+coin+"</b> $"+f(px(coin),coin)+" · target $"+(q.target!=null?f(q.target,coin):"--")+(d!=null?' · <b class="'+(d>=0?"up":"dn")+'">'+(d>=0?"▲ above":"▼ below")+"</b>":"")+" · UP <b class=\"up\">"+(q.yes??"--")+"¢</b> · DOWN <b class=\"dn\">"+(q.no??"--")+"¢</b>":"Loading "+coin+"…");
+ const up=document.getElementById("prUp"),dn=document.getElementById("prDn");
+ if(up)up.textContent="BUY UP"+(q.yes!=null?" · "+q.yes+"¢":"");if(dn)dn.textContent="BUY DOWN"+(q.no!=null?" · "+q.no+"¢":"");
+ set("prBest",bestMove(coin));
+ set("prCoach",coachBox(coachRead(coin,"UP"),"If you buy UP")+coachBox(coachRead(coin,"DOWN"),"If you buy DOWN"));
+ set("prOpen",PR.open.length?PR.open.map(o=>{const qq=P[o.coin],bid=o.side==="UP"?qq.yb:qq.nb,live=o.ticker===qq.ticker&&(o.closeAt-Date.now()/1000)>0;
+  let v=live&&typeof cashVerdict==="function"?cashVerdict(o):null,val=live&&bid!=null?o.n*bid/100-fee(bid/100,o.n)-o.cost:null;
+  return '<div class="yt"><div class="hd"><span><b class="'+(o.side==="UP"?"up":"dn")+'">'+o.coin+" "+o.side+"</b> ×"+o.n+" @ "+o.ask+'¢<span class="pr-grade '+GC[o.grade]+'">'+o.grade+'</span></span><span class="mute">'+(live?mmss(o.closeAt-Date.now()/1000)+" left":"waiting for Kalshi’s result")+'</span></div>'+
+   (v?'<div class="vd '+(v.k==="cash"?"co":v.k==="hold"?"ho":v.k==="wait"?"wt":"cl")+'"><b>'+v.t+"</b>"+(v.s||"")+"</div>":"")+
+   '<div class="rl">Paid '+usd(o.cost)+(val!=null?" · if sold now "+sgn(val):"")+"</div>"+
+   (live&&bid!=null?'<button class="btn'+(v&&v.k==="cash"?"":" r")+'" data-sell="'+o.id+'" style="width:100%;margin-top:8px">SELL at '+bid+"¢</button>":"")+"</div>"}).join(""):'<p class="mute">No open practice trades. Pick an A/B setup above.</p>');
+ set("prHist",H.length?H.slice(-12).reverse().map(x=>'<div class="say"><span class="ic">'+(x.won?"✅":"❌")+'</span><div><b>'+x.coin+" "+x.side+" @ "+x.ask+"¢ · grade "+x.grade+" · "+(x.how==="sold"?"sold "+x.px+"¢ · ":"")+'<span class="'+(x.pnl>=0?"up":"dn")+'">'+sgn(x.pnl)+"</span></b><span>"+x.note+"</span></div></div>").join(""):'<p class="mute">Your finished practice trades show up here with the coach’s notes.</p>');
+ set("prGrades",["A","B","C","F"].map(g=>{const a=H.filter(x=>x.grade===g),n=a.length,ww=a.filter(x=>x.won).length,p=a.reduce((s,x)=>s+x.pnl,0);
+  return '<div class="row"><b class="'+GC[g]+'">'+GL[g]+'</b><span class="'+(n?(p>=0?"up":"dn"):"mute")+'">'+(n?pc(ww/n)+" won · "+sgn(p)+" · "+n:"no trades yet")+"</span></div>"}).join(""));
+ set("prDisc",disc());
+}
+function disc(){if(typeof RV==="undefined"||!RV||!RV.today)return'<p class="mute">Real-money stats load from the Settings tab.</p>';
