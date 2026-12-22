@@ -1,11 +1,12 @@
-// OSHI CREW 1.2 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.3 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.2.0"; // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.3.0"; // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
+const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
 const SEC = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer" };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", ...SEC } });
@@ -62,9 +63,20 @@ async function chartData(env, u) {
 const CHART_JS = `(()=>{const F=window.fetch.bind(window),N=()=>Promise.resolve(new Response('{"error":"view only"}',{status:403,headers:{"content-type":"application/json"}}));
 window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),location.href),m=String((o&&o.method)||(u&&u.method)||"GET").toUpperCase();if(m!=="GET"||x.origin!==location.origin||!/^\\/api\\/(state|q|ticks|candles|ver|db|result)$/.test(x.pathname))return N();return F(x.href,{cache:"no-store",headers:{"x-crew-code":encodeURIComponent(localStorage.getItem("crew.code")||"")}})};
 try{const Z=new Promise(()=>{});Object.defineProperty(navigator,"serviceWorker",{value:{register:()=>Z,ready:Z,controller:null,addEventListener(){},getRegistration:()=>Promise.resolve(undefined),getRegistrations:()=>Promise.resolve([])}})}catch(e){}
-try{speechSynthesis.speak=()=>{}}catch(e){}window.alert=()=>{};window.confirm=()=>false;window.prompt=()=>null;window.open=()=>null})();`;
+try{speechSynthesis.speak=()=>{}}catch(e){}window.alert=()=>{};window.confirm=()=>false;window.prompt=()=>null;window.open=()=>null;
+// chart look: plain TradingView-style candles. __glow tells her page to skip its glowing copy of the chart, so there is also less to draw
+const UP="#089981",DN="#f23645",paint=o=>{o={...(o||{})};for(const k of ["upColor","borderUpColor","wickUpColor"])o[k]=UP;for(const k of ["downColor","borderDownColor","wickDownColor"])o[k]=DN;return o},vol=b=>b&&b.color?{...b,color:/^rgba\\(169/.test(b.color)?"rgba(8,153,129,.5)":"rgba(242,54,69,.5)"}:b;
+const GRID={vertLines:{color:"rgba(255,255,255,.055)"},horzLines:{color:"rgba(255,255,255,.055)"}},LOOK={grid:GRID,layout:{background:{type:"solid",color:"transparent"},textColor:"#d1d4dc",fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,sans-serif"},rightPriceScale:{borderColor:"#2a2e39"},timeScale:{borderColor:"#2a2e39"},crosshair:{vertLine:{color:"#9598a1",labelBackgroundColor:"#363a45"},horzLine:{color:"#9598a1",labelBackgroundColor:"#363a45"}}};
+const dress=c=>{const ap=c.applyOptions.bind(c),ac=c.addCandlestickSeries.bind(c),ah=c.addHistogramSeries.bind(c);ap(LOOK);
+c.applyOptions=o=>{o={...(o||{})};if(o.grid)o.grid=GRID;if(o.layout)o.layout={...o.layout,...LOOK.layout};return ap(o)};
+c.addCandlestickSeries=o=>{const s=ac(paint(o)),so=s.applyOptions.bind(s);s.applyOptions=x=>so(paint(x));return s};
+c.addHistogramSeries=o=>{const s=ah(o),sd=s.setData.bind(s),up=s.update.bind(s);s.setData=d=>sd(d.map(vol));s.update=b=>up(vol(b));return s};return c};
+let LC;try{Object.defineProperty(window,"LightweightCharts",{configurable:true,get:()=>LC,set:v=>{LC=v&&v.createChart&&!v.__glow?Object.assign({},v,{__glow:1,createChart:(e,o)=>{const c=v.createChart(e,o);try{dress(c)}catch(x){}return c}}):v}})}catch(e){}})();`;
 const CHART_CSS = `html,body{background:#0A0C0B!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
-body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{display:none!important}#trade{display:block!important;padding:0!important;margin:0!important;max-width:none!important}`;
+body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{display:none!important}#trade{display:block!important;padding:0!important;margin:0!important;max-width:none!important}
+#hero,#hero .cw,#heroChart{box-shadow:none!important}#hero *{text-shadow:none!important}
+#heroChart{border:1px solid #2a2e39!important;border-radius:12px!important;background:#050706!important}
+#heroChart .cw{border:0!important;background:linear-gradient(rgba(4,6,5,.50),rgba(4,6,5,.42)),#050706 url(/fire.webp) center bottom/100% 100% no-repeat!important}`;
 const chartPage = (html) => { const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
   return html.slice(0, j) + "<script>" + CHART_JS + "</script>" + html.slice(j).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => "<style>" + CHART_CSS + "</style></body>"); };
 async function live(env) {
@@ -92,6 +104,7 @@ export default {
         return json({ error: "not found" }, 404);
       }
       if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (ART[u.pathname]) return new Response(Uint8Array.from(atob(ART[u.pathname][1]), (c) => c.charCodeAt(0)), { headers: { ...SEC, "content-type": ART[u.pathname][0], "cache-control": "public, max-age=604800" } });
       if (u.pathname === "/oshi-chart") { // no private data in this page itself: it's code only, and its data needs a crew code
         if (!botOf(env) || !members(env).length) return new Response("Not set up yet.", { status: 503, headers: SEC });
         const h = await cached("page", 60000, 3600000, async () => { const r = await botOf(env).fetch("https://bot/", lim(10000)); if (!r.ok) throw new Error("page " + r.status); return chartPage(await r.text()); });

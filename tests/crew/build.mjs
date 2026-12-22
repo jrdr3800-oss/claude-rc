@@ -1,3 +1,4 @@
 // node build.mjs <odds.json> <out>
 import fs from "fs";const [,,O,OUT]=process.argv,r=(f)=>fs.readFileSync(new URL(f,import.meta.url),"utf8");
-const page=r("page.html").replace("__ODDS__",()=>fs.readFileSync(O,"utf8").trim());fs.writeFileSync(OUT,r("worker.src.js").replace("__PAGE__",()=>JSON.stringify(page).replace(/\u2028|\u2029/g,"")));console.log("wrote",OUT,fs.statSync(OUT).size);
+const b64=(f)=>fs.readFileSync(new URL(f,import.meta.url)).toString("base64");
+const page=r("page.html").replace("__ODDS__",()=>fs.readFileSync(O,"utf8").trim());fs.writeFileSync(OUT,r("worker.src.js").replace("__PAGE__",()=>JSON.stringify(page).replace(/\u2028|\u2029/g,"")));fs.writeFileSync(OUT,fs.readFileSync(OUT,"utf8").replace("__FIRE__",()=>b64("art/fire.webp")).replace("__ICON__",()=>b64("art/icon.png")));console.log("wrote",OUT,fs.statSync(OUT).size);

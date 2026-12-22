@@ -3,13 +3,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0A0C0B"><meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Oshi Crew">
-<title>Oshi Crew</title>
+<link rel="apple-touch-icon" href="/icon.png"><link rel="icon" href="/icon.png"><title>Oshi Crew</title>
 <style>
 :root{--bg:#0A0C0B;--s1:#121614;--s2:#1A1F1C;--line:#2A312D;--t:#F2F5F3;--t2:#B0B9B3;--t3:#8A948E;--lime:#B8F24A;--em:#2BD39A;--dn:#FF6B7A;--amb:#F5B84A}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--t);font:16px/1.42 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 90px);max-width:640px;margin:0 auto}
 h1{font-size:32px;letter-spacing:-.5px;margin:0}h2{font-size:20px;margin:22px 0 8px}p{margin:8px 0}
-.top,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.top{margin-bottom:12px;min-height:44px}
+.top,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.top{margin-bottom:12px;min-height:44px}body{position:relative}#logo{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 10px);border-radius:11px}.top{padding-left:54px}.top h1{font-size:28px;line-height:1.1}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:15px;margin-bottom:12px}.call{border-color:var(--lime)}
 .sub{font-size:14px;color:var(--t2)}.b{font-weight:700}.big{font-size:25px;font-weight:700;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
 .up{color:var(--lime)}.dn{color:var(--dn)}.amb{color:var(--amb)}.em{color:var(--em)}
@@ -25,7 +25,7 @@ nav button{border:0;background:none;color:var(--t3);max-width:150px;min-height:5
 .tagS{border:1.5px solid;border-radius:99px;padding:3px 11px;font-size:13px;font-weight:800;white-space:nowrap}
 table{width:100%;border-collapse:separate;border-spacing:2px;font-size:13px;table-layout:fixed}th{color:var(--t2);font-weight:600;font-size:11px;padding:3px 0}td{text-align:center;border-radius:5px;padding:7px 0;font-weight:700}
 li{margin:7px 0}ul,ol{padding-left:21px;margin:6px 0}.hr{border-top:1px solid var(--line);margin:11px 0}
-</style></head><body><main id="v"></main>
+</style></head><body><img id="logo" src="/icon.png" alt="" width="44" height="44"><main id="v"></main>
 <nav id="nav" hidden><button data-t="live">Live</button><button data-t="chart">Chart</button><button data-t="practice">Practice</button><button data-t="record">Record</button><button data-t="learn">Learn</button></nav>
 <script>{
 const $=s=>document.querySelector(s),V=$("#v"),COINS=["BTC","ETH","SOL","XRP"],CUT=[0,.02,.05,.1,.2,.35],MINS=[10,7,5,3,2,1],OD=__ODDS__;
