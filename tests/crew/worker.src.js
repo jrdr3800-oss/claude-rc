@@ -1,10 +1,10 @@
-// OSHI CREW 1.4 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.5 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.4.0"; // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.5.0"; // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -80,12 +80,13 @@ body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{di
 const chartPage = (html) => { const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
   return html.slice(0, j) + "<script>" + CHART_JS + "</script>" + html.slice(j).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => "<style>" + CHART_CSS + "</style></body>"); };
 async function live(env) {
-  const [d, ...q] = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
+  const labP = Promise.race([labCoins().then((v) => { C.set("labc", { v, t: Date.now() }); return v; }), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null), [d, ...q] = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
     ...COINS.map((c) => cached("q" + c, 900, 6000, () => bot(env, "/api/q?coin=" + c)).catch(() => null)),
     ...COINS.map((c) => cached("s" + c, 2500, 6000, async () => { const r = await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/ticker`, { headers: { "user-agent": "crew-page", accept: "application/json" }, ...lim(6000) }); if (!r.ok) throw new Error("price " + r.status); const p = Number((await r.json()).price); if (!(p > 0)) throw new Error("no price"); return p; }).catch(() => null))]);
   const now = Date.now() / 1000, coins = {};
   COINS.forEach((c, i) => { const k = q[i], l = d.last[c] || {}, on = k && k.ticker && k.closeAt > now;
     coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null }; });
+  { const l = await labP, old = C.get("labc"); Object.assign(coins, l || (old && Date.now() - old.t < 15000 ? old.v : Object.fromEntries(LK.map((c) => [c, { ticker: null, lab: 1 }])))); } // slow new-coin prices never hold up Oshi's calls
   return { build: BUILD, now, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
 __LAB__
@@ -102,7 +103,7 @@ export default {
         if (u.pathname === "/api/lab") return json(await labView(env));
         if (!botOf(env)) return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
-        if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
+        if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP|DOGE|NEAR|ZEC|BNB|HYPE|GOLD)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = /^KX(DOGE|NEAR|ZEC|BNB|HYPE|GOLD)/.test(t) ? await cached("res" + t, 5000, 1, async () => { const x = (await jget(`${KA}/markets/${t}`)).market?.result; return { result: x === "yes" || x === "no" ? x : null }; }) : await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
         const x = await chartData(env, u); if (x) return json(x);
         return json({ error: "not found" }, 404);
       }

@@ -1,3 +1,3 @@
-import fs from "fs";const S=[],end=Math.floor(Date.now()/6e4)*60,Q=[];for(let s=end-30*86400-7200;s<end;s+=18000)Q.push(s);
+import fs from "fs";const S=[],end=Math.floor(Date.now()/6e4)*60,Q=[];for(let s=end-60*86400-7200;s<end;s+=18000)Q.push(s);
 const w=async()=>{while(Q.length){const s=Q.shift();for(let i=0;i<6;i++){const r=await fetch(`https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start=${new Date(s*1e3).toISOString()}&end=${new Date((s+17940)*1e3).toISOString()}`,{headers:{"user-agent":"research"}});if(r.ok){for(const k of await r.json())S.push([k[0],k[3],k[2],k[1],k[4],k[5]]);break}await new Promise(z=>setTimeout(z,800))}}};
-await Promise.all([w(),w(),w()]);S.sort((a,b)=>a[0]-b[0]);fs.writeFileSync("BTC.json",JSON.stringify({M:[],S}));console.log("BTC",S.length);
+await Promise.all([w(),w(),w()]);S.sort((a,b)=>a[0]-b[0]);fs.writeFileSync("d60/BTC.json",JSON.stringify({M:[],S}));console.log("BTC",S.length);
