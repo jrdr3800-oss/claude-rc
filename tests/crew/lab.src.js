@@ -65,13 +65,25 @@ const spots = async (l) => { const o = {}; await Promise.all(l.map(async (c) => 
 // live cards for the new coins; they work even before the Lab's storage is set up
 async function labCoins() {
   const sp = await cached("labs", 3000, 9000, () => spots(LK)).catch(() => ({})), now = Date.now() / 1000;
-  return Object.fromEntries(await Promise.all(LK.map(async (c) => { const w = Math.floor(now / 900), o = { ticker: null, closeAt: null, yes: null, no: null, spot: sp[c] ?? null, target: null, why: null, lab: 1 }; if (c === "GOLD") o.est = 1;
+  return Object.fromEntries(await Promise.all(LK.map(async (c) => { const w = Math.floor(now / 900), o = { ticker: null, closeAt: null, yes: null, no: null, spot: sp[c] ?? null, target: null, why: null, lab: 1 }; if (c === "GOLD") o.est = 1; o.raw = o.spot;
     try { const m = await cached("labm" + c + w, 60000, 900000, async () => { const x = ((await jget(`${KA}/markets?series_ticker=KX${c}15M&status=open&limit=3`)).markets || []).find((y) => Date.parse(y.close_time) / 1000 === (w + 1) * 900 && +y.floor_strike > 0); if (!x) throw new Error("no market yet"); return { tk: x.ticker, cl: (w + 1) * 900, K: +x.floor_strike }; });
-      if (c === "GOLD" && o.spot) { const b0 = await cached("labg" + w, 900000, 900000, async () => { const k = (await jget("https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=60")).filter((y) => y[0] + 60 <= w * 900 && y[0] + 60 > w * 900 - 720).sort((y, z) => z[0] - y[0])[0]; if (!k) throw new Error("no gold price"); return k[4]; }).catch(() => null); for (const k of C.keys()) if (k.startsWith("labg") && k !== "labg" + w) C.delete(k); o.spot = b0 ? o.spot * m.K / b0 : null; o.est = 1; } else if (c === "GOLD") o.spot = null;
+      if (c === "GOLD" && o.spot) { const b0 = await cached("labg" + w, 900000, 900000, async () => { const k = (await jget("https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=60")).filter((y) => y[0] + 60 <= w * 900 && y[0] + 60 > w * 900 - 720).sort((y, z) => z[0] - y[0])[0]; if (!k) throw new Error("no gold price"); return k[4]; }).catch(() => null); for (const k of C.keys()) if (k.startsWith("labg") && k !== "labg" + w) C.delete(k); o.b0 = b0; o.spot = b0 ? o.spot + m.K - b0 : null; } else if (c === "GOLD") o.spot = null;
       for (const k of C.keys()) if (k.startsWith("labm" + c) && k !== "labm" + c + w) C.delete(k);
       const b = await cached("labb" + m.tk, 2500, 6000, () => book(m.tk)).catch(() => null); for (const k of C.keys()) if (k.startsWith("labbKX" + c) && k !== "labb" + m.tk) C.delete(k);
       Object.assign(o, { ticker: m.tk, closeAt: m.cl, target: m.K, yes: b?.ya == null ? null : Math.ceil(b.ya), no: b?.na == null ? null : Math.ceil(b.na) }); } catch (e) {}
     return [c, o]; })));
+}
+// the same four answers Oshi gives her chart, for the new coins (public prices only)
+const cbk = (c, g, ms, keep) => cached("lc" + c + g, ms, keep, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=${g}`)).slice(0, 300).reverse().map(([t, l, h, o, x, v]) => ({ t, o, h, l, c: x, v })));
+async function labChart(u) {
+  const p = u.pathname, c = u.searchParams.get("coin"); if (!LK.includes(c)) return null;
+  if (p === "/api/candles") { const g = u.searchParams.get("g"); return ["300", "900", "3600"].includes(g) ? cbk(c, g, 5000, 60000) : null; }
+  if (p === "/api/ticks") return cached("lt" + c, 5000, 60000, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/trades?limit=1000`)).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size]).filter((x) => x[0] > 0 && x[1] > 0).reverse());
+  if (p !== "/api/q" && p !== "/api/state") return null;
+  const m = (await cached("labc1", 1500, 10000, labCoins))[c], no = (x) => x == null ? null : Math.max(0, 100 - x), q = { ticker: m.ticker, yes: m.yes, no: m.no, yb: no(m.no), nb: no(m.yes), closeAt: m.closeAt };
+  if (p === "/api/q") return { ...q, t: Date.now() };
+  const k = await cbk(c, 60, 4000, 60000), out = []; for (const x of k) { let l = out[out.length - 1]; while (l && x.t - l.t > 60 && x.t - l.t < 3600) out.push(l = { t: l.t + 60, o: l.c, h: l.c, l: l.c, c: l.c, v: 0 }); out.push(x); } // quiet minutes become flat candles
+  const last = out[out.length - 1], price = m.raw ?? last?.c ?? null; return { coin: c, price, candles: out.slice(-300), target: m.target, targetSrc: "kalshi", basis: c === "GOLD" ? (m.target != null && m.b0 ? m.target - m.b0 : null) : 0, nx: 1, ex: null, ...q };
 }
 let MEM = null, RUN = 0;
 async function labRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), rnd: Math.random }) {

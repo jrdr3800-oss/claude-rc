@@ -1,10 +1,10 @@
-// OSHI CREW 1.5 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.6 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.5.0"; // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.6.0"; // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -49,7 +49,7 @@ function shape(d) {
 // ---- the chart tab runs Oshi's own page (her real chart code), with everything except the coins and the chart hidden ----
 // What that page may ask for: public prices, plus her calls with all real-money and settings data removed. Anything else gets "not found".
 async function chartData(env, u) {
-  const p = u.pathname, c = u.searchParams.get("coin"), okC = COINS.includes(c);
+  const p = u.pathname, c = u.searchParams.get("coin"), okC = COINS.includes(c); if (LK.includes(c)) return labChart(u);
   if (p === "/api/state" && okC) return cached("st" + c, 1800, 15000, () => bot(env, p + "?coin=" + c));
   if (p === "/api/q" && okC) return cached("q" + c, 900, 6000, () => bot(env, p + "?coin=" + c));
   if (p === "/api/ticks" && okC) return cached("t" + c, 5000, 60000, () => bot(env, p + "?coin=" + c));
@@ -74,10 +74,19 @@ c.addHistogramSeries=o=>{const s=ah(o),sd=s.setData.bind(s),up=s.update.bind(s);
 let LC;try{Object.defineProperty(window,"LightweightCharts",{configurable:true,get:()=>LC,set:v=>{LC=v&&v.createChart&&!v.__glow?Object.assign({},v,{__glow:1,createChart:(e,o)=>{const c=v.createChart(e,o);try{dress(c)}catch(x){}return c}}):v}})}catch(e){}})();`;
 const CHART_CSS = `html,body{background:#0A0C0B!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
 body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{display:none!important}#trade{display:block!important;padding:0!important;margin:0!important;max-width:none!important}
+#rail{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:6px!important;overflow:visible!important}#rail .tile{padding:8px 4px!important;min-width:0!important}#rail .tile .t-h b{font-size:13px!important}#rail .tile .t-h i{display:none!important}#rail .tile .t-p{font-size:11px!important;letter-spacing:-.2px!important;white-space:nowrap}#rail .tile .t-d{font-size:10px!important;white-space:nowrap;overflow:hidden}
 #hero,#hero .cw,#heroChart{box-shadow:none!important}#hero *{text-shadow:none!important}
 #heroChart{border:1px solid #2a2e39!important;border-radius:12px!important;background:#050706!important}
 #heroChart .cw{border:0!important;background:linear-gradient(rgba(4,6,5,.50),rgba(4,6,5,.42)),#050706 url(/fire.webp) center bottom/100% 100% no-repeat!important}`;
-const chartPage = (html) => { const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
+// teaches her page the new coins. All or nothing: if her page ever changes, the chart keeps her own 4 coins
+const MORE = [['COINS=["BTC","ETH","SOL","XRP"],DEC={BTC:2,ETH:2,SOL:2,XRP:4}', 'COINS=["BTC","ETH","SOL","XRP","DOGE","NEAR","ZEC","BNB","HYPE","GOLD"],DEC={BTC:2,ETH:2,SOL:2,XRP:4,DOGE:5,NEAR:4,ZEC:2,BNB:2,HYPE:3,GOLD:2}'],
+  ["<button>SOL</button><button>XRP</button></div>", "<button>SOL</button><button>XRP</button><button>DOGE</button><button>NEAR</button><button>ZEC</button><button>BNB</button><button>HYPE</button><button>GOLD</button></div>"],
+  ['const fmt=(v,c)=>c==="XRP"?v.toFixed(4):v.toFixed(2);', 'const fmt=(v,c)=>v.toFixed({XRP:4,DOGE:5,NEAR:4,HYPE:3}[c]||2);'],
+  ["const FLOOR={", "const FLOOR={DOGE:4e-5,NEAR:5e-5,ZEC:5e-5,BNB:3e-5,HYPE:5e-5,GOLD:1e-5,"], ["const CICON={", 'const CICON={DOGE:"Ð",NEAR:"N",ZEC:"ⓩ",BNB:"B",HYPE:"H",GOLD:"Au",'], ["const NAME={", 'const NAME={DOGE:"Doge",NEAR:"Near",ZEC:"Zcash",BNB:"B N B",HYPE:"Hype",GOLD:"Gold",'],
+  ['COINS.map(c=>c+"-USD")', 'COINS.map(c=>(c==="GOLD"?"PAXG":c)+"-USD")'], ['onTick(String(t.product_id||"").split("-")[0]', 'onTick(String(t.product_id||"").split("-")[0].replace("PAXG","GOLD")']];
+const moreCoins = (h) => { for (const [a] of MORE) if (h.split(a).length !== 2 && !(a.startsWith("<button>") && h.includes('id="coins"'))) return h; const at = h.indexOf('id="coins"'); if (at < 0) return h;
+  for (const [a, b] of MORE) { const i = a.startsWith("<button>") ? h.indexOf(a, h.indexOf('id="coins"')) : h.indexOf(a); if (i < 0) return h; } let o = h; for (const [a, b] of MORE) { const i = a.startsWith("<button>") ? o.indexOf(a, o.indexOf('id="coins"')) : o.indexOf(a); o = o.slice(0, i) + b + o.slice(i + a.length); } return o; };
+const chartPage = (html) => { html = moreCoins(html); const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
   return html.slice(0, j) + "<script>" + CHART_JS + "</script>" + html.slice(j).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => "<style>" + CHART_CSS + "</style></body>"); };
 async function live(env) {
   const labP = Promise.race([labCoins().then((v) => { C.set("labc", { v, t: Date.now() }); return v; }), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null), [d, ...q] = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
