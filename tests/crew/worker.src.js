@@ -34,9 +34,31 @@ function shape(d) {
     trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, tier: t.tier, ts: t.ts, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
     stats: { live: grp(L), ultimate: grp(L.filter((t) => t.tier === "plus")), classic: grp(L.filter((t) => t.tier !== "plus")), coin, could: grp(T.filter((t) => t.hf && t.hf.f === 1)), gone: grp(T.filter((t) => t.hf && t.hf.f === 0)) } };
 }
+// ---- the chart tab runs Oshi's own page (her real chart code), with everything except the coins and the chart hidden ----
+// What that page may ask for: public prices, plus her calls with all real-money and settings data removed. Anything else gets "not found".
+async function chartData(env, u) {
+  const p = u.pathname, c = u.searchParams.get("coin"), okC = COINS.includes(c);
+  if (p === "/api/state" && okC) return cached("st" + c, 1800, 15000, () => bot(env, p + "?coin=" + c));
+  if (p === "/api/q" && okC) return cached("q" + c, 900, 6000, () => bot(env, p + "?coin=" + c));
+  if (p === "/api/ticks" && okC) return cached("t" + c, 5000, 60000, () => bot(env, p + "?coin=" + c));
+  if (p === "/api/candles" && okC) { const g = u.searchParams.get("g"); return ["300", "900", "3600"].includes(g) ? cached("c" + c + g, 5000, 60000, () => bot(env, p + "?coin=" + c + "&g=" + g)) : null; }
+  if (p === "/api/ver") return cached("ver", 30000, 600000, () => bot(env, p));
+  if (p === "/api/db") return cached("cdb", 4000, 60000, async () => { const d = await bot(env, p), t = (o) => { const x = {}; for (const k of ["coin", "side", "ask", "n", "p", "edge", "left", "target", "ticker", "closeAt", "ts", "tier", "plus", "test", "called", "sold", "won", "pnl", "final", "graded", "seen", "cloud"]) if (o[k] !== undefined) x[k] = o[k]; if (o.sell) x.sell = { bid: o.sell.bid, left: o.sell.left, t: o.sell.t, pnl: o.sell.pnl }; return x; };
+    return { engine: d.engine, beat: d.beat, runs: d.runs, voided: 0, kb: null, cfg: { armed: true, eng: 1, coins: (d.cfg || {}).coins, feed: (d.cfg || {}).feed }, trades: (d.trades || []).slice(-60).map(t), open: (d.open || []).map(t), done: d.done || {}, last: d.last || {}, sent: 0 }; });
+  return null;
+}
+// runs before any of her code: adds this phone's crew code, and stops anything that isn't a plain read
+const CHART_JS = `(()=>{const F=window.fetch.bind(window),N=()=>Promise.resolve(new Response('{"error":"view only"}',{status:403,headers:{"content-type":"application/json"}}));
+window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),location.href),m=String((o&&o.method)||(u&&u.method)||"GET").toUpperCase();if(m!=="GET"||x.origin!==location.origin||!/^\\/api\\/(state|q|ticks|candles|ver|db|result)$/.test(x.pathname))return N();return F(x.href,{cache:"no-store",headers:{"x-crew-code":localStorage.getItem("crew.code")||""}})};
+try{const Z=new Promise(()=>{});Object.defineProperty(navigator,"serviceWorker",{value:{register:()=>Z,ready:Z,controller:null,addEventListener(){},getRegistration:()=>Promise.resolve(undefined),getRegistrations:()=>Promise.resolve([])}})}catch(e){}
+try{speechSynthesis.speak=()=>{}}catch(e){}window.alert=()=>{};window.confirm=()=>false;window.prompt=()=>null;window.open=()=>null})();`;
+const CHART_CSS = `html,body{background:#0A0C0B!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
+body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{display:none!important}#trade{display:block!important;padding:0!important;margin:0!important;max-width:none!important}`;
+const chartPage = (html) => { const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
+  return html.slice(0, j) + "<script>" + CHART_JS + "</script>" + html.slice(j).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => "<style>" + CHART_CSS + "</style></body>"); };
 async function live(env) {
   const [d, ...q] = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
-    ...COINS.map((c) => cached("q" + c, 2500, 6000, () => bot(env, "/api/q?coin=" + c)).catch(() => null)),
+    ...COINS.map((c) => cached("q" + c, 900, 6000, () => bot(env, "/api/q?coin=" + c)).catch(() => null)),
     ...COINS.map((c) => cached("s" + c, 2500, 6000, async () => { const r = await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/ticker`, { headers: { "user-agent": "crew-page", accept: "application/json" }, ...lim(6000) }); if (!r.ok) throw new Error("price " + r.status); const p = Number((await r.json()).price); if (!(p > 0)) throw new Error("no price"); return p; }).catch(() => null))]);
   const now = Date.now() / 1000, coins = {};
   COINS.forEach((c, i) => { const k = q[i], l = d.last[c] || {}, on = k && k.ticker && k.closeAt > now;
@@ -54,14 +76,15 @@ export default {
         if (!env.BOT || typeof env.BOT.fetch !== "function") return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
-        if (u.pathname === "/api/candles") {
-          const c = u.searchParams.get("coin"), tf = Number(u.searchParams.get("tf")); if (!COINS.includes(c) || ![60, 300, 900].includes(tf)) return json({ error: "bad request" }, 400);
-          return json(await cached("c" + c + tf, 8000, 60000, async () => { const r = await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/candles?granularity=${tf}`, { headers: { "user-agent": "crew-page", accept: "application/json" }, ...lim(8000) }); if (!r.ok) throw new Error("candles " + r.status);
-            const x = await r.json(); if (!Array.isArray(x)) throw new Error("candles"); return { coin: c, tf, rows: x.slice(0, 140).reverse().map(([t, l, h, o, cl, v]) => [t, o, h, l, cl, v]) }; }));
-        }
+        const x = await chartData(env, u); if (x) return json(x);
         return json({ error: "not found" }, 404);
       }
-      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (u.pathname === "/oshi-chart") { // no private data in this page itself: it's code only, and its data needs a crew code
+        if (!env.BOT || !members(env).length) return new Response("Not set up yet.", { status: 503, headers: SEC });
+        const h = await cached("page", 60000, 3600000, async () => { const r = await env.BOT.fetch("https://bot/", lim(10000)); if (!r.ok) throw new Error("page " + r.status); return chartPage(await r.text()); });
+        return new Response(h, { headers: { ...SEC, "x-frame-options": "SAMEORIGIN", "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss://advanced-trade-ws.coinbase.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" } });
+      }
       return new Response("Not found", { status: 404, headers: SEC });
     } catch (e) { console.log("crew error", String(e)); return json({ error: "Can't reach the bot right now." }, 502); }
   },
