@@ -1,10 +1,10 @@
-// OSHI CREW 1.3 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.4 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.3.0"; // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.4.0"; // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -88,7 +88,9 @@ async function live(env) {
     coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null }; });
   return { build: BUILD, now, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
+__LAB__
 export default {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(labRun(env).catch((e) => console.log("lab error", String(e)))); },
   async fetch(req, env) {
     const u = new URL(req.url);
     try {
@@ -97,6 +99,7 @@ export default {
         if (u.pathname === "/api/setup") return json(await setupState(env));
         if (!members(env).length) return json({ error: "Not set up yet. The owner needs to add the CREW secret." }, 503);
         if (!(await who(req, env))) return json({ error: "That code isn't on the list. Ask for a new link." }, 401);
+        if (u.pathname === "/api/lab") return json(await labView(env));
         if (!botOf(env)) return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }

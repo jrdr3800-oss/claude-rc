@@ -1,0 +1,8 @@
+import fs from "fs";let src=fs.readFileSync("bt.mjs","utf8");
+// same engine; exits: hold, or sell at the bid (fee paid again) once it is up 35%, or down 40%
+src=src.replace('const w=(s==="UP")===(res===1);','const w=(s==="UP")===(res===1);const ex=(tp,sl)=>{for(let j=i+DELAY+1;j<=14;j++){const z=q.get(m.c-900+60*j);if(!z)continue;const b=s==="UP"?z[2]*100:100-z[1]*100;if(!(b>1))continue;if(tp&&b>=ask*tp||sl&&b<=ask*sl)return b-ask-fee(b)-fee(ask)}return w?100-ask-fee(ask):-ask-fee(ask)};for(const [n,tp,sl] of [["tp",1.35,0],["cut",0,.6],["both",1.35,.6]])((X[n+id]??=[])).push(ex(tp,sl));').replace('R={};let rs','R={},X={};let rs').replace(/const s=a=>[\s\S]*$/,'')+`
+const st=a=>{const n=a.length,m=a.reduce((x,y)=>x+y,0)/n;return (m>=0?"+":"")+m.toFixed(1)+"±"+Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/n/n).toFixed(1)};
+console.log("delay",DELAY,"  hold | cash out +35% | cut -40% | both");for(const id of ["ult","oshi","value","big","mom","btcA","flip"])console.log(id.padEnd(7),st(coins.flatMap(c=>R[id][c].map(y=>y[2]))).padStart(10),["tp","cut","both"].map(n=>st(X[n+id]).padStart(12)).join(""));
+if(!DELAY){const A=coins.flatMap(c=>R.flip[c].map(y=>y[2]));for(const N of [50,100,200,400]){let win=0,best=0,T=4000;for(let k=0;k<T;k++){let b=-99;for(let s=0;s<10;s++){let t=0;for(let i=0;i<N;i++)t+=A[Math.random()*A.length|0];t/=N;if(t>0)win++;if(t>b)b=t}best+=b}console.log("coin flips,",N,"trades: look profitable",(win/T/10*100).toFixed(0)+"%","| best of 10 averages",(best/T).toFixed(1)+"c")}}
+for(const id of ["ult","value","big"])console.log(id,coins.map(c=>c+" halves "+[0,1].map(k=>{const a=R[id][c].filter(y=>y[4]===k);return (a.reduce((x,y)=>x+y[2],0)/a.length).toFixed(1)+"/"+a.length}).join(" ")).join(" | "));`;
+fs.writeFileSync("_bt2.mjs",src);
