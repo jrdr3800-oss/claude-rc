@@ -1,10 +1,10 @@
-// OSHI CREW 1.0 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.1 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.0.0";
+const BUILD = "1.1.0"; // 1.1: chart tab + call strength
 const PAGE = __PAGE__;
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
 const SEC = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer" };
@@ -30,9 +30,9 @@ function shape(d) {
   const T = (d.trades || []).filter((t) => t && t.pnl != null && !t.test), L = T.filter((t) => t.bk != null && Math.abs(t.bk - t.ask) < 1), coin = {};
   for (const c of COINS) coin[c] = grp(L.filter((t) => t.coin === c));
   return { beat: d.beat || 0, engine: d.engine, last: d.last || {},
-    open: (d.open || []).filter((o) => o && !o.test).map((o) => ({ coin: o.coin, side: o.side, ask: o.ask, p: o.p, tier: o.tier, ticker: o.ticker, closeAt: o.closeAt, cashed: o.sell ? o.sell.bid : null })),
-    trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
-    stats: { live: grp(L), coin, could: grp(T.filter((t) => t.hf && t.hf.f === 1)), gone: grp(T.filter((t) => t.hf && t.hf.f === 0)) } };
+    open: (d.open || []).filter((o) => o && !o.test).map((o) => ({ coin: o.coin, side: o.side, ask: o.ask, p: o.p, tier: o.tier, ticker: o.ticker, closeAt: o.closeAt, ts: o.ts, cashed: o.sell ? o.sell.bid : null })),
+    trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, tier: t.tier, ts: t.ts, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
+    stats: { live: grp(L), ultimate: grp(L.filter((t) => t.tier === "plus")), classic: grp(L.filter((t) => t.tier !== "plus")), coin, could: grp(T.filter((t) => t.hf && t.hf.f === 1)), gone: grp(T.filter((t) => t.hf && t.hf.f === 0)) } };
 }
 async function live(env) {
   const [d, ...q] = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
@@ -54,6 +54,11 @@ export default {
         if (!env.BOT || typeof env.BOT.fetch !== "function") return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
+        if (u.pathname === "/api/candles") {
+          const c = u.searchParams.get("coin"), tf = Number(u.searchParams.get("tf")); if (!COINS.includes(c) || ![60, 300, 900].includes(tf)) return json({ error: "bad request" }, 400);
+          return json(await cached("c" + c + tf, 8000, 60000, async () => { const r = await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/candles?granularity=${tf}`, { headers: { "user-agent": "crew-page", accept: "application/json" }, ...lim(8000) }); if (!r.ok) throw new Error("candles " + r.status);
+            const x = await r.json(); if (!Array.isArray(x)) throw new Error("candles"); return { coin: c, tf, rows: x.slice(0, 140).reverse().map(([t, l, h, o, cl, v]) => [t, o, h, l, cl, v]) }; }));
+        }
         return json({ error: "not found" }, 404);
       }
       if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
