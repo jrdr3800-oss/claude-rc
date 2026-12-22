@@ -1,18 +1,29 @@
-// OSHI CREW 1.1 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.2 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.1.0"; // 1.1: chart tab + call strength
+const BUILD = "1.2.0"; // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
 const SEC = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer" };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", ...SEC } });
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
-const members = (env) => String(env.CREW || "").split(/[,\n]/).map((x) => { const i = x.lastIndexOf(":"); return i > 0 ? [x.slice(0, i).trim(), x.slice(i + 1).trim()] : null; }).filter((x) => x && /^[\w-]{10,64}$/.test(x[1])).slice(0, 12);
+// forgiving on purpose: CREW / crew / Crew all work, "Name:code" or just "code", stray quotes and spaces are ignored, capitals don't matter
+const norm = (x) => String(x || "").replace(/[\s"'\u2018\u2019\u201c\u201d]/g, "").toLowerCase();
+const crewRaw = (env) => { for (const k of Object.keys(env)) if (k.trim().toUpperCase() === "CREW" && typeof env[k] === "string") return env[k]; return ""; };
+const okCode = (c) => c.length >= 8 && c.length <= 64;
+const members = (env) => crewRaw(env).split(/[,;\n]/).map((x) => { const i = x.search(/[:\uff1a=]/); return i >= 0 ? [x.slice(0, i).trim() || "Me", norm(x.slice(i + 1))] : ["Me", norm(x)]; }).filter((x) => okCode(x[1])).slice(0, 12);
+// the bot connection: BOT if it's there, otherwise the only service binding there is
+const botOf = (env) => { const f = Object.keys(env).filter((k) => env[k] && typeof env[k] === "object" && typeof env[k].fetch === "function" && k !== "ASSETS"), n = f.find((k) => k.trim().toUpperCase() === "BOT") || (f.length === 1 ? f[0] : null); return n ? env[n] : null; };
+async function setupState(env) {   // says only which step is missing, never a name or code
+  const crew = members(env).length ? "ok" : crewRaw(env).trim() ? "short" : "missing", b = botOf(env); let link = "missing";
+  if (b) try { const v = await cached("ver", 30000, 60000, () => bot(env, "/api/ver")); link = v && v.v ? "ok" : "wrong"; } catch (e) { link = "wrong"; }
+  return { build: BUILD, crew, bot: link, ready: crew === "ok" && link === "ok" };
+}
 async function who(req, env) {
-  const c = req.headers.get("x-crew-code") || ""; if (!/^[\w-]{10,64}$/.test(c)) return null;
+  let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} c = norm(c).replace(/^[^:]*:/, ""); if (!okCode(c)) return null;
   const h = await sha(c); let n = null; for (const [name, k] of members(env)) if ((await sha(k)) === h) n = name; return n;
 }
 // finished answers are reused for a few seconds, so 5 phones cost the bot about the same as 1. Only finished data is shared between visitors
@@ -23,7 +34,7 @@ async function cached(k, ms, keep, f) {
   try { const v = await f(); C.set(k, { v, t: Date.now() }); return v; } catch (e) { if (c && Date.now() - c.t < keep) return c.v; throw e; }
 }
 const lim = (ms) => ({ signal: AbortSignal.timeout(ms) });
-async function bot(env, path) { const r = await env.BOT.fetch("https://bot" + path, { headers: { accept: "application/json" }, ...lim(8000) }); if (!r.ok) throw new Error("bot " + r.status); return r.json(); }
+async function bot(env, path) { const r = await botOf(env).fetch("https://bot" + path, { headers: { accept: "application/json" }, ...lim(8000) }); if (!r.ok) throw new Error("bot " + r.status); return r.json(); }
 const grp = (a) => ({ n: a.length, pnl: Math.round(a.reduce((x, t) => x + (+t.pnl || 0), 0) * 100) / 100 });
 // only these fields ever leave: nothing about real money, settings or account
 function shape(d) {
@@ -49,7 +60,7 @@ async function chartData(env, u) {
 }
 // runs before any of her code: adds this phone's crew code, and stops anything that isn't a plain read
 const CHART_JS = `(()=>{const F=window.fetch.bind(window),N=()=>Promise.resolve(new Response('{"error":"view only"}',{status:403,headers:{"content-type":"application/json"}}));
-window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),location.href),m=String((o&&o.method)||(u&&u.method)||"GET").toUpperCase();if(m!=="GET"||x.origin!==location.origin||!/^\\/api\\/(state|q|ticks|candles|ver|db|result)$/.test(x.pathname))return N();return F(x.href,{cache:"no-store",headers:{"x-crew-code":localStorage.getItem("crew.code")||""}})};
+window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),location.href),m=String((o&&o.method)||(u&&u.method)||"GET").toUpperCase();if(m!=="GET"||x.origin!==location.origin||!/^\\/api\\/(state|q|ticks|candles|ver|db|result)$/.test(x.pathname))return N();return F(x.href,{cache:"no-store",headers:{"x-crew-code":encodeURIComponent(localStorage.getItem("crew.code")||"")}})};
 try{const Z=new Promise(()=>{});Object.defineProperty(navigator,"serviceWorker",{value:{register:()=>Z,ready:Z,controller:null,addEventListener(){},getRegistration:()=>Promise.resolve(undefined),getRegistrations:()=>Promise.resolve([])}})}catch(e){}
 try{speechSynthesis.speak=()=>{}}catch(e){}window.alert=()=>{};window.confirm=()=>false;window.prompt=()=>null;window.open=()=>null})();`;
 const CHART_CSS = `html,body{background:#0A0C0B!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
@@ -71,9 +82,10 @@ export default {
     try {
       if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "This page is view-only." }, 405);
       if (u.pathname.startsWith("/api/")) {
+        if (u.pathname === "/api/setup") return json(await setupState(env));
         if (!members(env).length) return json({ error: "Not set up yet. The owner needs to add the CREW secret." }, 503);
         if (!(await who(req, env))) return json({ error: "That code isn't on the list. Ask for a new link." }, 401);
-        if (!env.BOT || typeof env.BOT.fetch !== "function") return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
+        if (!botOf(env)) return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
         const x = await chartData(env, u); if (x) return json(x);
@@ -81,8 +93,8 @@ export default {
       }
       if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
       if (u.pathname === "/oshi-chart") { // no private data in this page itself: it's code only, and its data needs a crew code
-        if (!env.BOT || !members(env).length) return new Response("Not set up yet.", { status: 503, headers: SEC });
-        const h = await cached("page", 60000, 3600000, async () => { const r = await env.BOT.fetch("https://bot/", lim(10000)); if (!r.ok) throw new Error("page " + r.status); return chartPage(await r.text()); });
+        if (!botOf(env) || !members(env).length) return new Response("Not set up yet.", { status: 503, headers: SEC });
+        const h = await cached("page", 60000, 3600000, async () => { const r = await botOf(env).fetch("https://bot/", lim(10000)); if (!r.ok) throw new Error("page " + r.status); return chartPage(await r.text()); });
         return new Response(h, { headers: { ...SEC, "x-frame-options": "SAMEORIGIN", "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss://advanced-trade-ws.coinbase.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" } });
       }
       return new Response("Not found", { status: 404, headers: SEC });
