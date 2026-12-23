@@ -38,5 +38,5 @@ ok(st(mk(40,1,400,1e5))==="new"&&st(mk(60,1,600,15e4))==="look"&&st(mk(240,1,240
 const u=mk(400,1,4000,1e6);u.days["2026-12-01a"][ULT+"|DOGE"][4]=5200;u.days["2026-12-02a"][ULT+"|DOGE"][4]=0;u.days["2026-12-03a"][ULT+"|DOGE"][4]=-600;u.days["2026-12-04a"][ULT+"|DOGE"][4]=-600;ok(st(u)==="unproven","ahead in only one half doesn't pass")}
 ok(A.labKV({X:{fetch(){}}})===null&&(await A.labView({})).setup==="kv"&&(await A.labView({LAB:{async get(){return null},async put(){}}})).setup==="cron","Lab says which setup step is missing");
 const anyM=new Proxy({},{get:(_,k)=>k==="then"?undefined:()=>{throw new Error("not a real method: "+String(k))}});ok(A.labKV({BOT:anyM,CREW:"x"})===null,"the link to eth is never mistaken for storage");
-const src=fs.readFileSync(F,"utf8");ok(!/method:\s*"POST"|KALSHI-ACCESS|portfolio/.test(src),"no way to place an order anywhere in the code");
+const src=fs.readFileSync(F,"utf8");ok(!/KALSHI-ACCESS|portfolio/.test(src)&&src.split(/method:\s*"POST"/).length===2&&/if \(!u\) return 410;[\s\S]{0,120}fetch\(u\.href, \{ method: "POST"/.test(src),"no way to place an order anywhere in the code");
 console.log(fail?"FAILED "+fail:"ALL PASS "+pass);process.exit(fail?1:0);

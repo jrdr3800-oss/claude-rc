@@ -1,10 +1,11 @@
-// OSHI CREW 1.6 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.7 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
+// Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.6.0"; // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.7.0"; // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -21,7 +22,8 @@ const botOf = (env) => { const f = Object.keys(env).filter((k) => env[k] && type
 async function setupState(env) {   // says only which step is missing, never a name or code
   const crew = members(env).length ? "ok" : crewRaw(env).trim() ? "short" : "missing", b = botOf(env); let link = "missing";
   if (b) try { const v = await cached("ver", 30000, 60000, () => bot(env, "/api/ver")); link = v && v.v ? "ok" : "wrong"; } catch (e) { link = "wrong"; }
-  return { build: BUILD, crew, bot: link, ready: crew === "ok" && link === "ok" };
+  let alerts = "kv"; const kv = labKV(env); if (kv) try { alerts = Date.now() / 1000 - (+(await kv.get("push:beat")) || 0) < 900 ? "ok" : "cron"; } catch (e) { alerts = "cron"; }
+  return { build: BUILD, crew, bot: link, alerts, ready: crew === "ok" && link === "ok" };
 }
 async function who(req, env) {
   let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} c = norm(c).replace(/^[^:]*:/, ""); if (!okCode(c)) return null;
@@ -43,7 +45,7 @@ function shape(d) {
   for (const c of COINS) coin[c] = grp(L.filter((t) => t.coin === c));
   return { beat: d.beat || 0, engine: d.engine, last: d.last || {},
     open: (d.open || []).filter((o) => o && !o.test).map((o) => ({ coin: o.coin, side: o.side, ask: o.ask, p: o.p, tier: o.tier, ticker: o.ticker, closeAt: o.closeAt, ts: o.ts, cashed: o.sell ? o.sell.bid : null })),
-    trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, tier: t.tier, ts: t.ts, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
+    trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, tier: t.tier, ts: t.ts, ticker: t.ticker, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
     stats: { live: grp(L), ultimate: grp(L.filter((t) => t.tier === "plus")), classic: grp(L.filter((t) => t.tier !== "plus")), coin, could: grp(T.filter((t) => t.hf && t.hf.f === 1)), gone: grp(T.filter((t) => t.hf && t.hf.f === 0)) } };
 }
 // ---- the chart tab runs Oshi's own page (her real chart code), with everything except the coins and the chart hidden ----
@@ -96,27 +98,33 @@ async function live(env) {
   COINS.forEach((c, i) => { const k = q[i], l = d.last[c] || {}, on = k && k.ticker && k.closeAt > now;
     coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null }; });
   { const l = await labP, old = C.get("labc"); Object.assign(coins, l || (old && Date.now() - old.t < 15000 ? old.v : Object.fromEntries(LK.map((c) => [c, { ticker: null, lab: 1 }])))); } // slow new-coin prices never hold up Oshi's calls
-  return { build: BUILD, now, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
+  const think = await Promise.race([thinking(env, coins), new Promise((r) => setTimeout(r, 1500, {}))]).catch(() => ({}));
+  return { build: BUILD, now, think, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
 __LAB__
+__ALERTS__
 export default {
-  async scheduled(ev, env, ctx) { ctx.waitUntil(labRun(env).catch((e) => console.log("lab error", String(e)))); },
+  async scheduled(ev, env, ctx) { ctx.waitUntil(alertRun(env).catch((e) => console.log("alert error", String(e)))); ctx.waitUntil(labRun(env).then((s) => labAlerts(env, s)).catch((e) => console.log("lab error", String(e)))); },
   async fetch(req, env) {
     const u = new URL(req.url);
     try {
-      if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "This page is view-only." }, 405);
+      if (req.method !== "GET" && req.method !== "HEAD" && !(req.method === "POST" && u.pathname === "/api/push")) return json({ error: "This page is view-only." }, 405);
       if (u.pathname.startsWith("/api/")) {
         if (u.pathname === "/api/setup") return json(await setupState(env));
         if (!members(env).length) return json({ error: "Not set up yet. The owner needs to add the CREW secret." }, 503);
         if (!(await who(req, env))) return json({ error: "That code isn't on the list. Ask for a new link." }, 401);
+        if (u.pathname === "/api/push") { let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} return await pushApi(req, env, norm(c).replace(/^[^:]*:/, "")); }
         if (u.pathname === "/api/lab") return json(await labView(env));
         if (!botOf(env)) return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP|DOGE|NEAR|ZEC|BNB|HYPE|GOLD)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = /^KX(DOGE|NEAR|ZEC|BNB|HYPE|GOLD)/.test(t) ? await cached("res" + t, 5000, 1, async () => { const x = (await jget(`${KA}/markets/${t}`)).market?.result; return { result: x === "yes" || x === "no" ? x : null }; }) : await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
+        if (u.pathname === "/api/struct") { const c = u.searchParams.get("coin"); return COINS.includes(c) || LK.includes(c) ? json(await structView(c)) : json({ error: "unknown coin" }, 400); }
         const x = await chartData(env, u); if (x) return json(x);
         return json({ error: "not found" }, 404);
       }
-      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (u.pathname === "/sw.js") return new Response(SW, { headers: { ...SEC, "content-type": "text/javascript;charset=utf-8" } });
+      if (u.pathname === "/app.webmanifest") { const k = u.searchParams.get("k") || ""; return new Response(JSON.stringify(manifest(k.length <= 64 ? k : "")), { headers: { ...SEC, "content-type": "application/manifest+json" } }); }
       if (ART[u.pathname]) return new Response(Uint8Array.from(atob(ART[u.pathname][1]), (c) => c.charCodeAt(0)), { headers: { ...SEC, "content-type": ART[u.pathname][0], "cache-control": "public, max-age=604800" } });
       if (u.pathname === "/oshi-chart") { // no private data in this page itself: it's code only, and its data needs a crew code
         if (!botOf(env) || !members(env).length) return new Response("Not set up yet.", { status: 503, headers: SEC });
