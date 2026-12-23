@@ -82,6 +82,7 @@ async function alertRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => 
         // results only go to phones that also get that kind of call
         await Promise.all(pEvents(d, asks, T.now()).filter((e) => !SENT.has(e.tag)).map(async (e) => { n += await pushOut(kv, e.kind === "res" ? subs.filter((s) => s.kinds.includes(tierOf(e.by))) : subs, e); })); } } catch (e) { console.log("alert error", String(e).slice(0, 120)); }
     try { n += await arAlerts(env, kv, subs, T.now()); } catch (e) { console.log("arena alert error", String(e).slice(0, 120)); }
+    try { n += await whCash(env, kv, subs, hotCalls((C.get("db")?.v?.open || []).filter((o) => o.closeAt > T.now()), T.now()), T.now()); } catch (e) { console.log("whale cash-out error", String(e).slice(0, 120)); }
     try { n += await whAlerts(env, kv, subs, T.now()); } catch (e) { console.log("whale alert error", String(e).slice(0, 120)); }
     const left = 900 - (T.now() % 900), gap = (left > 140 && left < 460) || arenaOf(env) ? 5 : 10; if (T.now() - t0 + gap > 54) return n; await T.sleep(gap * 1000); // checks every 5 seconds while Oshi can call
   }

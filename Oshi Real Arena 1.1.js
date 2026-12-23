@@ -1,10 +1,10 @@
-// Oshi Real Arena (1.0) · Kalshi's 15-minute rounds on BTC, ETH, SOL and XRP. Every strategy trades $5 a bet on PAPER, at prices real money would get:
+// Oshi Real Arena (1.1) · Kalshi's 15-minute rounds on BTC, ETH, SOL and XRP. Every strategy trades $5 a bet on PAPER, at prices real money would get:
 // - prices come from Kalshi's LIVE ORDER BOOK, never the market summary, which can lag
 // - after a strategy decides, it waits 1 second, reads the book again and fills there, level by level. Price ran more than 2¢ = missed, like a real order
 // - fixed line-up, so every record is clean. PROVEN needs 200+ trades, an average clearly above luck, and both halves in profit
 // Nothing here can place an order.
 // Setup: a Worker with a D1 database bound as DB + Cron Trigger "* * * * *". It uses its own rows, so it starts clean.
-const BUILD = "REAL 1.0";
+const BUILD = "REAL 1.1";
 const KAPI = "https://api.elections.kalshi.com/trade-api/v2";
 const UA = { "User-Agent": "oshi-real/1.0", Accept: "application/json" };
 let SR = 0, FAIL = null;
@@ -36,8 +36,8 @@ async function bookOf(tk) { const j = await cGet(KAPI + "/markets/" + encodeURIC
 function buyAt(b, side, n, top) { let left = n, sum = 0; for (const [p, q] of side === "YES" ? b.n : b.y) { const a = 100 - p; if (a > top + 1e-9) break; const k = Math.min(left, q); sum += k * a; left -= k; if (left <= 1e-9) return Math.round(sum / n * 10) / 10; } return null; }
 function sellAt(b, side, n) { let left = n, sum = 0; for (const [p, q] of side === "YES" ? b.y : b.n) { const k = Math.min(left, q); sum += k * p; left -= k; if (left <= 1e-9) return Math.round(sum / n * 10) / 10; } return null; }
 // ---- 🐋 whales: big buyers in Kalshi's public trades, and a forecast of the next one. Trades are anonymous, so a "whale" is one order this big.
-const WT = {"BTC":11000,"ETH":1500,"SOL":1000,"XRP":1000};   // what counts as a whale, per coin: roughly the 2-3 biggest orders of a round
-const WF = {"w":[-4.811,0.415,0.824,-0.504,0.381,-0.082,0.002,0.034,1.65],"s":[-0.121,1.305,0.252,-0.339,0.075,3.898],"like":0.151,"hit":0.27,"base":0.08};   // forecast fitted on past rounds and checked on later rounds it never saw: w = will one come in 30 sec, s = which side, like = "likely" line, hit/base = how often one really came when likely / at any time
+const WT = {"BTC":13500,"ETH":1500,"SOL":1000,"XRP":1000};   // what counts as a whale, per coin: roughly the 2-3 biggest orders of a round
+const WF = {"w":[-4.709,0.34,0.837,-0.442,0.149,-0.066,0.03,0.117,1.49],"s":[0.233,0.935,-0.111,-0.401,0.082,3.662],"like":0.142,"hit":0.27,"base":0.09};   // forecast fitted on past rounds and checked on later rounds it never saw: w = will one come in 30 sec, s = which side, like = "likely" line, hit/base = how often one really came when likely / at any time
 const whNew = (tk) => ({ tk, last: 0, id: [], b: {}, w: [], px: [] });
 const whSig = (z) => 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
 function whAdd(W, coin, trades) {   // trades: Kalshi's rows, any order. b = second -> [UP $, DOWN $, biggest UP, biggest DOWN, mid-size UPs, mid-size DOWNs]
@@ -158,6 +158,8 @@ const LINE = (() => {
   add("w1T", WX, { wx: 1, tp: 5 }, "🐋 Copy whales · sell +5"); add("w1L", WX, { wx: 1, maxLeft: 360 }, "🐋 Copy whales · late round"); add("w1C", WX, { wx: 1, askMin: 10, askMax: 45 }, "🐋 Copy cheap whales 10–45¢"); add("w1F", WX, { wx: 1, fd: 1 }, "🐋 Bet AGAINST whales"); add("w1G", WX, { wx: 1, fd: 1, edge: 0 }, "🐋 Bet AGAINST whales · Hora agrees");
   add("p", WX, { f: "pre", pre: 1 }, "🔮 Whale coming · get in first"); add("pE", WX, { f: "pre", pre: 1, edge: 0 }, "🔮 Whale coming · Hora agrees"); add("pT", WX, { f: "pre", pre: 1, tp: 4 }, "🔮 Whale coming · sell +4"); add("p1", WX, { f: "pre", pre: 1, hold: 60 }, "🔮 Whale coming · out after 1 min");
   add("x1", { f: "ctl", minLeft: 180, maxLeft: 420, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip"); add("x2", { f: "ctl", minLeft: 480, maxLeft: 780, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip · early");
+  // 🐋💰 the same strategy, but it cashes out when a whale buys its side while it's in profit. The original runs next to it, so we see if it helps
+  for (const k of ["v8h", "v12h", "v15h", "v8hL", "v12hL", "v15hL", "c5h", "c8h", "c12h", "dH", "x1", "x2"]) { let o = L.find((x) => x[0] === k); if (!o) { const [b, n, x] = START[k]; o = [k, Object.assign({}, b, x), n]; } add("W" + k, o[1], { wout: 1 }, o[2] + " · 🐋 whale cash-out"); }
   // and all 150 of Arena 2's starting strategies
   const have = new Set(L.map((x) => x[0]));
   for (const id of Object.keys(START)) if (!have.has(id)) { have.add(id); pick(id); }
@@ -169,7 +171,7 @@ const fee = (n, p) => Math.ceil(n * 0.07 * p * (1 - p) * 100 - 1e-9) / 100;   //
 const pnlOf = (n, buy, sell) => n * (sell - buy) - fee(n, buy) - (sell > 0 && sell < 1 ? fee(n, sell) : 0);
 function tgtOf(o, tp) { for (let b = o.ask + tp; b <= 99; b++) if (pnlOf(o.n, o.px, b / 100) >= o.n * tp / 100 - 1e-9) return b; return 100; }
 // a sell: take profit, late cut-loss (needs Hora's chance for this strike), or the timer
-function exitOf(C, o, yb, nb, left, now, pu) {
+function exitOf(C, o, yb, nb, left, now, pu, wh) {
   if (o.sold != null || left < CFG.noExit) return null;
   const bid = o.side === "YES" ? yb : nb; if (bid == null || bid < 1) return null;
   const out = (k) => k;   // the real price is read a second later
@@ -179,6 +181,7 @@ function exitOf(C, o, yb, nb, left, now, pu) {
   if (C.conv && my != null && bid >= my - C.conv && pnlOf(o.n, o.px, bid / 100) > 0) return out("tp");
   if (C.stop && bid <= o.ask - C.stop) return out("stop");
   if (C.cut && left <= C.cut && my != null && my <= 30 && bid >= 3) return out("cut");
+  if (C.wout && wh && pnlOf(o.n, o.px, bid / 100) >= o.n * 0.03) return out("whale");   // a whale just bought our side: sell into it and bank the profit
   if (C.hold && now - o.t >= C.hold) return out("time");
   return null;
 }
@@ -258,7 +261,7 @@ function describe(C) {
   const x = [];
   if (C.tp) x.push(C.trail ? "at +" + C.tp + "¢ trails, sells " + C.trail + "¢ off the best" : "sells at +" + C.tp + "¢ after fees");
   if (C.conv) x.push("sells once the price reaches Hora's value"); if (C.stop) x.push("stop " + C.stop + "¢"); if (C.hold) x.push(tm(C.hold) + " timer");
-  if (C.cut) x.push("late cut loss"); if (!x.length) x.push("holds to the end of the round");
+  if (C.cut) x.push("late cut loss"); if (C.wout) x.push("cashes out when a whale buys its side while it's up 3¢+ after fees, otherwise holds to the end"); if (!x.length) x.push("holds to the end of the round");
   return p.join(" · ") + ". " + x.join(" · ");
 }
 for (const [id, C0, name] of LINE) { const C = Object.assign({}, C0, { name }); for (const k of Object.keys(C)) if (C[k] === 0 && k !== "edge") delete C[k]; C.desc = describe(C); MODES[id] = C; }
@@ -333,7 +336,7 @@ async function look(S) {
     const pu = spot[coin] && S.vol[coin] ? model(spot[coin], S.vol[coin].v, w, left) : null;
     S.rd[coin] = { tk, lo: w.lo, open: w.close - 900, close: w.close, ya, yb, na, nb, pu: pu == null ? null : Math.round(pu * 100), spot: spot[coin], t: Math.round(now) };   // the coin tab's live round
     for (const id of held[tk] || []) { const M = S.m[id], o = M.open.find((x) => x.tk === tk);
-      const how = o && exitOf(R[id], o, yb, nb, left, now, pu); if (how) EX.push({ M, o, how, tk }); }
+      const how = o && exitOf(R[id], o, yb, nb, left, now, pu, R[id].wout && Z && Z.w.some((y) => y[1] === (o.side === "YES" ? 1 : 0) && y[0] > o.t && now - y[0] <= 15)); if (how) EX.push({ M, o, how, tk }); }
     if (ya == null || yb == null || !(ya >= 3 && ya <= 97 && yb > 0) || pu == null) continue;
     const mid = (ya + yb) / 2, hist = (S.snap[tk] || []).filter((x) => now - x[0] <= 420);
     hist.push([Math.round(now), mid]); keep[tk] = hist.slice(-45);
@@ -612,8 +615,8 @@ const sm=(x)=>(x<0?"-$":"$")+(Math.abs(x)>=10?Math.abs(x).toFixed(0):Math.abs(x)
 const cls=(x)=>x>0?"up":x<0?"dn":"mu";
 const esc=(s)=>String(s==null?"":s).replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const BD={proven:"🏁 PROVEN",strong:"AHEAD",weak:"LOSING",bench:"BENCHED",ok:"OK",new:"NEW",off:"—"};
-const HOW={tp:"sold +",cut:"cut",time:"timer",stop:"stop",won:"won",lost:"lost"};
-const FAMS=[["all","ALL"],["dip","🎯 DIPS"],["sc","⚡ SCALP"],["mo","🚀 MOMO"],["val","🔥 BEST"],["chp","💸 CHEAP"],["safe","⭐ SAFE"],["wh","🐋 WHALE"],["pre","🔮 COMING"]];
+const HOW={tp:"sold +",cut:"cut",time:"timer",stop:"stop",whale:"🐋 cashed out",won:"won",lost:"lost"};
+const FAMS=[["all","ALL"],["dip","🎯 DIPS"],["sc","⚡ SCALP"],["mo","🚀 MOMO"],["val","🔥 BEST"],["chp","💸 CHEAP"],["safe","⭐ SAFE"],["wh","🐋 WHALE"],["pre","🔮 COMING"],["cash","🐋💰 CASH-OUT"]];
 const pxf=(c,p)=>p==null?"—":"$"+(p>=1000?p.toLocaleString(undefined,{maximumFractionDigits:2}):p>=10?p.toFixed(2):p.toFixed(4));
 const hm=(t)=>new Date(t*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
 const side=(s)=>s==="YES"?"UP":"DOWN";
@@ -627,7 +630,7 @@ function coinCard(k){const cs=J.coins[k].cs;
  h+='<div><label>BENCH LOSERS AFTER</label><div class="seg" data-k="'+k+'" data-f="bench">'+[10,20,30,50].map((v)=>'<button data-v="'+v+'" class="'+(cs.bench===v?"on":"")+'">'+v+'</button>').join("")+'</div></div></div>';
  return h+'</div>'}
 function famChips(){return '<div class="chips" id="chips">'+FAMS.map((f)=>'<button data-f="'+f[0]+'" class="'+(FAMF===f[0]?"on":"")+'">'+f[1]+'</button>').join("")+'</div>'}
-const famOk=(r)=>FAMF==="all"||r.f===FAMF;
+const famOk=(r)=>FAMF==="all"||r.f===FAMF||(FAMF==="cash"&&r.id[0]==="W");
 // one strategy, seen from one coin (k) or across all coins (k = null)
 function card(r,i,k){const x=k?r.c[k]:r,b=k?x.badge:best(r),wr=x.n?Math.round(x.w/x.n*100):0,key=r.id+(k||"");
  let h='<div class="row '+b+(OPEN[key]?" open":"")+'" data-id="'+key+'"><div class="top"><div class="rk'+(i<3&&x.n>=10?" g":"")+'">'+(i+1)+'</div>';

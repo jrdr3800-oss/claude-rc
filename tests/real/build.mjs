@@ -3,14 +3,14 @@ import fs from "fs";const [,,OUT]=process.argv,R=(f)=>fs.readFileSync(new URL(f,
 const one=(a,b)=>{const n=s.split(a).length-1;if(n!==1)throw new Error(n+" matches: "+a.slice(0,90));s=s.replace(a,()=>b)};
 const cut=(a,b,x)=>{const i=s.indexOf(a),j=s.indexOf(b,i);if(i<0||j<0)throw new Error("cut "+a.slice(0,60));s=s.slice(0,i)+x+s.slice(j)};
 const W=JSON.parse(R("whale.json")),wh=R("whale.src.js").replace("__WT__",()=>JSON.stringify(W.T)).replace("__WF__",()=>JSON.stringify(W.F));
-cut("// BTC Pro (1.0)","const BUILD",`// Oshi Real Arena (1.0) · Kalshi's 15-minute rounds on BTC, ETH, SOL and XRP. Every strategy trades $5 a bet on PAPER, at prices real money would get:
+cut("// BTC Pro (1.0)","const BUILD",`// Oshi Real Arena (1.1) · Kalshi's 15-minute rounds on BTC, ETH, SOL and XRP. Every strategy trades $5 a bet on PAPER, at prices real money would get:
 // - prices come from Kalshi's LIVE ORDER BOOK, never the market summary, which can lag
 // - after a strategy decides, it waits 1 second, reads the book again and fills there, level by level. Price ran more than 2¢ = missed, like a real order
 // - fixed line-up, so every record is clean. PROVEN needs 200+ trades, an average clearly above luck, and both halves in profit
 // Nothing here can place an order.
 // Setup: a Worker with a D1 database bound as DB + Cron Trigger "* * * * *". It uses its own rows, so it starts clean.
 `);
-one('const BUILD = "BTC 1.0"','const BUILD = "REAL 1.0"');one('"btc-pro/1.0"','"oshi-real/1.0"');one("if (SR >= 120) return null;   // paid plan: room for the whale watch","if (SR >= 700) return null;");
+one('const BUILD = "BTC 1.0"','const BUILD = "REAL 1.1"');one('"btc-pro/1.0"','"oshi-real/1.0"');one("if (SR >= 120) return null;   // paid plan: room for the whale watch","if (SR >= 700) return null;");
 one("await fetch(u, { headers: UA }); if (r.ok) return await r.json(); FAIL","await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); if (r.status === 429 && (again || 0) < 3) { try { await r.body?.cancel(); } catch (e) {} await sleep(300 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL");one("async function cGet(u) {","let KT = 0;   // Kalshi allows about 200 points a second: an order book costs 10, a trade list 50, a market list 100. This stays under 150, never in a burst\nconst kCost = (u) => (u.includes(\"/orderbook\") ? 10 : u.includes(\"/markets/trades\") ? 50 : 100);\nasync function cGet(u, again) {\n  if (u.includes(\"kalshi\")) { const n = Date.now(), w = Math.max(0, Math.min(6000, KT - n)); KT = n + w + kCost(u) * 6.7; if (w) await sleep(w); }");
 one('const COINS = { BTC: "BTC-USD" };','const COINS = { BTC: "BTC-USD", ETH: "ETH-USD", SOL: "SOL-USD", XRP: "XRP-USD" };');
 one('  { s: "KXBTC15M", coin: "BTC", kind: "15m" },','  { s: "KXBTC15M", coin: "BTC", kind: "15m" }, { s: "KXETH15M", coin: "ETH", kind: "15m" }, { s: "KXSOL15M", coin: "SOL", kind: "15m" }, { s: "KXXRP15M", coin: "XRP", kind: "15m" },');
@@ -39,6 +39,8 @@ const LINE = (() => {
   add("w1T", WX, { wx: 1, tp: 5 }, "🐋 Copy whales · sell +5"); add("w1L", WX, { wx: 1, maxLeft: 360 }, "🐋 Copy whales · late round"); add("w1C", WX, { wx: 1, askMin: 10, askMax: 45 }, "🐋 Copy cheap whales 10–45¢"); add("w1F", WX, { wx: 1, fd: 1 }, "🐋 Bet AGAINST whales"); add("w1G", WX, { wx: 1, fd: 1, edge: 0 }, "🐋 Bet AGAINST whales · Hora agrees");
   add("p", WX, { f: "pre", pre: 1 }, "🔮 Whale coming · get in first"); add("pE", WX, { f: "pre", pre: 1, edge: 0 }, "🔮 Whale coming · Hora agrees"); add("pT", WX, { f: "pre", pre: 1, tp: 4 }, "🔮 Whale coming · sell +4"); add("p1", WX, { f: "pre", pre: 1, hold: 60 }, "🔮 Whale coming · out after 1 min");
   add("x1", { f: "ctl", minLeft: 180, maxLeft: 420, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip"); add("x2", { f: "ctl", minLeft: 480, maxLeft: 780, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip · early");
+  // 🐋💰 the same strategy, but it cashes out when a whale buys its side while it's in profit. The original runs next to it, so we see if it helps
+  for (const k of ["v8h", "v12h", "v15h", "v8hL", "v12hL", "v15hL", "c5h", "c8h", "c12h", "dH", "x1", "x2"]) { let o = L.find((x) => x[0] === k); if (!o) { const [b, n, x] = START[k]; o = [k, Object.assign({}, b, x), n]; } add("W" + k, o[1], { wout: 1 }, o[2] + " · 🐋 whale cash-out"); }
   // and all 150 of Arena 2's starting strategies
   const have = new Set(L.map((x) => x[0]));
   for (const id of Object.keys(START)) if (!have.has(id)) { have.add(id); pick(id); }
@@ -47,6 +49,9 @@ const LINE = (() => {
 `);
 one('val: "🔥 Best edge", wh: "🐋 Whales" };','val: "🔥 Best edge", chp: "💸 Cheap & late", wh: "🐋 Whales", pre: "🔮 Whale coming", ctl: "🪙 Coin flip" };');
 one("perCoin: 1, maxSpread: 6, look: 120, dmin: 20, maxEdge: 20, trend: 1, sameDir: 3, keep: 6, pts: 16, noExit: 20, looks: 4 };","perCoin: 1, maxSpread: 6, look: 120, dmin: 20, maxEdge: 25, trend: 1, sameDir: 4, keep: 8, pts: 16, noExit: 20, looks: 6, slip: 2, tries: 3 };");
+one("function exitOf(C, o, yb, nb, left, now, pu) {","function exitOf(C, o, yb, nb, left, now, pu, wh) {");one("  if (C.hold && now - o.t >= C.hold)","  if (C.wout && wh && pnlOf(o.n, o.px, bid / 100) >= o.n * 0.03) return out(\"whale\");   // a whale just bought our side: sell into it and bank the profit\n  if (C.hold && now - o.t >= C.hold)");
+one("x.push(\"late cut loss\");","x.push(\"late cut loss\"); if (C.wout) x.push(\"cashes out when a whale buys its side while it's up 3¢+ after fees, otherwise holds to the end\");");
+one('stop:"stop",won','stop:"stop",whale:"🐋 cashed out",won');
 one("const out = (k) => { o.sold = bid; o.pnl = rr2(pnlOf(o.n, o.px, bid / 100)); o.st = Math.round(now); o.how = k; return k; };","const out = (k) => k;   // the real price is read a second later");
 one('if (!C.trail || bid >= 97) return out("tp"); o.arm = 1; }','if (!C.trail || bid >= 97) return out("tp"); o.arm = 1; }');
 // records
@@ -75,7 +80,7 @@ cut("  const q = {};\n  for (let i = 0;","  // 5) every fighter",`  // the live 
 `);
 one("const m = q[w.tk]; if (!m) continue;","const bk = B[w.tk]; if (!bk) continue;");
 one("ya = cnt(m.yes_ask_dollars), yb = cnt(m.yes_bid_dollars), na = cnt(m.no_ask_dollars), nb = cnt(m.no_bid_dollars), tk = w.tk;","{ ya, yb, na, nb } = bk, tk = w.tk, Z = S.wh[coin], g = GS[tk], Z90 = Z ? whSum(Z, now, 90) : null, lastW = (sd, x) => Z && Z.w.some((y) => y[1] === (sd === \"YES\" ? 1 : 0) && now - y[0] <= 30 && y[3] >= x * WT[coin]);");
-one("if (o && exitOf(R[id], o, yb, nb, left, now, pu)) { M.open = M.open.filter((x) => x !== o); record(M, o, now); ch = true; } }","const how = o && exitOf(R[id], o, yb, nb, left, now, pu); if (how) EX.push({ M, o, how, tk }); }");
+one("if (o && exitOf(R[id], o, yb, nb, left, now, pu)) { M.open = M.open.filter((x) => x !== o); record(M, o, now); ch = true; } }","const how = o && exitOf(R[id], o, yb, nb, left, now, pu, R[id].wout && Z && Z.w.some((y) => y[1] === (o.side === \"YES\" ? 1 : 0) && y[0] > o.t && now - y[0] <= 15)); if (how) EX.push({ M, o, how, tk }); }");
 one("&& (!C.whale || (WHL[tk] && WHL[tk][x.side].big >= C.whale && WHL[tk][x.side].sum > WHL[tk][x.side === \"YES\" ? \"NO\" : \"YES\"].sum)));","&& (!C.whale || (Z90 && Z90[x.side === \"YES\" ? 2 : 3] >= C.whale && Z90[x.side === \"YES\" ? 0 : 1] > Z90[x.side === \"YES\" ? 1 : 0]))\n        && (!C.wx || (lastW(C.fd ? (x.side === \"YES\" ? \"NO\" : \"YES\") : x.side, C.wx) && !lastW(C.fd ? x.side : (x.side === \"YES\" ? \"NO\" : \"YES\"), C.wx)))\n        && (!C.pre || (g && g.likely && g.q >= 0.65 && (g.side === 1) === (x.side === \"YES\")))\n        && (!C.rnd || x.side === flip));");
 one("    const stake = S.cs[coin].stake;\n","    const stake = S.cs[coin].stake, flip = Math.random() < 0.5 ? \"YES\" : \"NO\";\n");
 one("(!C.calm ||","(!C.calm ||");
@@ -120,7 +125,7 @@ one('<button data-t="BTC">₿ CHART</button><button data-t="all">🏆 TOP 19</bu
 one(".tabs{display:grid;grid-template-columns:repeat(4,",".tabs{display:grid;grid-template-columns:repeat(6,");
 one('const CO=["BTC"];\n','const CO=["BTC","ETH","SOL","XRP"];\n');one('TAB="BTC",FAMF','TAB="all",FAMF');one('TAB=localStorage.getItem("oaTab")||"BTC";if(TAB!=="BTC"&&TAB!=="all")TAB="BTC";','TAB=localStorage.getItem("oaTab")||"all";if(!CO.includes(TAB)&&TAB!=="all"&&TAB!=="wh")TAB="all";');
 one('proven:"🏁 PROVEN",strong:"STRONG",weak:"WEAK"','proven:"🏁 PROVEN",strong:"AHEAD",weak:"LOSING"');
-one('["val","🔥 BEST"],["wh","🐋 WHALES"]]','["val","🔥 BEST"],["chp","💸 CHEAP"],["safe","⭐ SAFE"],["wh","🐋 WHALE"],["pre","🔮 COMING"]]');
+one('["val","🔥 BEST"],["wh","🐋 WHALES"]]','["val","🔥 BEST"],["chp","💸 CHEAP"],["safe","⭐ SAFE"],["wh","🐋 WHALE"],["pre","🔮 COMING"],["cash","🐋💰 CASH-OUT"]]');
 one('" · "+wr+"%":"no trades yet")','" · "+wr+"% · "+(x.avg[0]<0?"-":"+")+"$"+Math.abs(x.avg[0]).toFixed(2)+" a trade":"no trades yet")');
 one("h+='</div><div class=\"pnl\"><b","if(x.n&&x.n<200)h+='<div class=\"tst\"><i style=\"width:'+x.n/2+'%\"></i></div>';\n h+='</div><div class=\"pnl\"><b");one("</style></head>",".tst{height:3px;background:#151d29;margin-top:6px}.tst i{display:block;height:3px;background:var(--tl)}.wg{height:10px;background:#151d29;margin:8px 0 6px;overflow:hidden}.wg i{display:block;height:100%;background:linear-gradient(90deg,#19f0d0,#ffb627)}\n</style></head>");
 one("esc(r.desc)+'</div>'","esc(r.desc)+(r.miss?' Missed '+r.miss+' because the price ran before a real order could fill.':'')+'</div>'");
@@ -133,6 +138,7 @@ one("(b.n>=10)-(a.n>=10)||b.tot-a.tot);h+=list(L,null);\n }else if(CO","(b.badge
 cut(" }else if(TAB===\"new\"){"," $(\"main\").innerHTML=h","}\n");
 cut("<div class=\"kp\"><small>Proven on '+k+'","  h+=famChips();\n  const L=rows","<div class=\"kp\"><small>Proven on '+k+'</small><b class=\"'+(pv?\"au\":\"\")+'\">'+pv+'</b><span>200+ trades, beats luck</span></div><div class=\"kp\"><small>Losing on '+k+'</small><b>'+R.filter((r)=>r.c[k].badge===\"weak\").length+'</b><span>at real prices</span></div></div>';\n");
 one("(b.c[k].n>=10)-(a.c[k].n>=10)||b.c[k].tot-a.c[k].tot);h+=list(L,k)","(b.c[k].n>=20)-(a.c[k].n>=20)||b.c[k].avg[0]-a.c[k].avg[0]);h+=list(L,k)");
+one("const famOk=(r)=>FAMF===\"all\"||r.f===FAMF;","const famOk=(r)=>FAMF===\"all\"||r.f===FAMF||(FAMF===\"cash\"&&r.id[0]===\"W\");");
 one("function draw(){",`function whales(){const F=J.wf,$=(n)=>"$"+Math.round(n).toLocaleString(),pc=(x)=>Math.round(x*100)+"%",now=Date.now()/1000+OFF;
  let h='<div class="hint">🐋 A whale is one huge order. Kalshi never says who it is. 🔮 The forecast watches how money is flowing and guesses if another is about to hit. When it says LIKELY, one came within 30 sec '+pc(F.hit)+' of the time in testing, against '+pc(F.base)+' normally.'+(F.n>=20?' Live so far: '+pc(F.h/F.n)+' of '+F.n+', against '+pc(F.bh/Math.max(1,F.bn))+'.':'')+' Whales can be wrong. See if copying them pays under 🏆 TOP.</div>';
  for(const c of CO){const x=J.wh[c],g=x.g;h+='<div class="card"><div class="rd"><b class="big" style="font-size:20px">'+c+'</b><span class="rdi">whale = '+$(x.size)+'+</span></div>';
