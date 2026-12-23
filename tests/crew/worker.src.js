@@ -1,11 +1,11 @@
-// OSHI CREW 1.7 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.8 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.7.0"; // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.8.0"; // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -23,7 +23,8 @@ async function setupState(env) {   // says only which step is missing, never a n
   const crew = members(env).length ? "ok" : crewRaw(env).trim() ? "short" : "missing", b = botOf(env); let link = "missing";
   if (b) try { const v = await cached("ver", 30000, 60000, () => bot(env, "/api/ver")); link = v && v.v ? "ok" : "wrong"; } catch (e) { link = "wrong"; }
   let alerts = "kv"; const kv = labKV(env); if (kv) try { alerts = Date.now() / 1000 - (+(await kv.get("push:beat")) || 0) < 900 ? "ok" : "cron"; } catch (e) { alerts = "cron"; }
-  return { build: BUILD, crew, bot: link, alerts, ready: crew === "ok" && link === "ok" };
+  let instant = false; if (kv) try { instant = Date.now() / 1000 - (+(await kv.get("push:link")) || 0) < 900; } catch (e) {}
+  return { build: BUILD, crew, bot: link, alerts, instant, ready: crew === "ok" && link === "ok" };
 }
 async function who(req, env) {
   let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} c = norm(c).replace(/^[^:]*:/, ""); if (!okCode(c)) return null;
@@ -91,23 +92,25 @@ const moreCoins = (h) => { for (const [a] of MORE) if (h.split(a).length !== 2 &
 const chartPage = (html) => { html = moreCoins(html); const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
   return html.slice(0, j) + "<script>" + CHART_JS + "</script>" + html.slice(j).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => "<style>" + CHART_CSS + "</style></body>"); };
 async function live(env) {
-  const labP = Promise.race([labCoins().then((v) => { C.set("labc", { v, t: Date.now() }); return v; }), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null), [d, ...q] = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
+  const labP = Promise.race([labCoins().then((v) => { C.set("labc", { v, t: Date.now() }); return v; }), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null), res0 = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
     ...COINS.map((c) => cached("q" + c, 900, 6000, () => bot(env, "/api/q?coin=" + c)).catch(() => null)),
     ...COINS.map((c) => cached("s" + c, 2500, 6000, async () => { const r = await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/ticker`, { headers: { "user-agent": "crew-page", accept: "application/json" }, ...lim(6000) }); if (!r.ok) throw new Error("price " + r.status); const p = Number((await r.json()).price); if (!(p > 0)) throw new Error("no price"); return p; }).catch(() => null))]);
-  const now = Date.now() / 1000, coins = {};
+  let [d, ...q] = res0; const now = Date.now() / 1000, coins = {};
   COINS.forEach((c, i) => { const k = q[i], l = d.last[c] || {}, on = k && k.ticker && k.closeAt > now;
     coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null }; });
   { const l = await labP, old = C.get("labc"); Object.assign(coins, l || (old && Date.now() - old.t < 15000 ? old.v : Object.fromEntries(LK.map((c) => [c, { ticker: null, lab: 1 }])))); } // slow new-coin prices never hold up Oshi's calls
   const think = await Promise.race([thinking(env, coins), new Promise((r) => setTimeout(r, 1500, {}))]).catch(() => ({}));
+  const hot = hotCalls(d.open, now), seenT = new Set(hot.map((o) => o.ticker + o.side)); d = { ...d, open: [...hot, ...d.open.filter((o) => !seenT.has(o.ticker + o.side))] };
   return { build: BUILD, now, think, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
 __LAB__
 __ALERTS__
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(alertRun(env).catch((e) => console.log("alert error", String(e)))); ctx.waitUntil(labRun(env).then((s) => labAlerts(env, s)).catch((e) => console.log("lab error", String(e)))); },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const u = new URL(req.url);
     try {
+      if (u.hostname === "crew.internal") return await hook(req, env, ctx); // only a Worker on this same Cloudflare account can use this address: the internet always arrives with the real one
       if (req.method !== "GET" && req.method !== "HEAD" && !(req.method === "POST" && u.pathname === "/api/push")) return json({ error: "This page is view-only." }, 405);
       if (u.pathname.startsWith("/api/")) {
         if (u.pathname === "/api/setup") return json(await setupState(env));

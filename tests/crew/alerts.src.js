@@ -41,7 +41,7 @@ async function pList(kv, env) {   // taking someone's code out of CREW also stop
 let pTest = new Map();
 async function pushApi(req, env, code) {
   const kv = labKV(env), u = new URL(req.url); if (!kv) return json({ setup: "kv" });
-  if (req.method === "GET") { const b = +(await kv.get("push:beat")) || 0; return json({ key: await pKey(kv), cron: Date.now() / 1000 - b < 900 }); }
+  if (req.method === "GET") { const b = +(await kv.get("push:beat")) || 0; return json({ instant: Date.now() / 1000 - (+(await kv.get("push:link")) || 0) < 900, key: await pKey(kv), cron: Date.now() / 1000 - b < 900 }); }
   const t = await req.text(); if (t.length > 3000) return json({ error: "too big" }, 413); let b; try { b = JSON.parse(t); } catch (e) { return json({ error: "bad request" }, 400); }
   const s = b && b.sub; if (!s || typeof s.endpoint !== "string" || s.endpoint.length > 1000 || !pHost(s.endpoint)) return json({ error: "This phone's notification address isn't one I know." }, 400);
   const id = "push:sub:" + (await sha(s.endpoint)).slice(0, 40), who = await sha(code);
@@ -65,7 +65,7 @@ function pEvents(d, asks, now) {   // same rule as the Live tab: skip it if the 
   const E = [], id = (o) => [o.ticker || o.coin + Math.round(o.closeAt), o.side].join("_");
   for (const o of d.open) { const left = o.closeAt - now, q = asks[o.coin], a = q && q.ticker === o.ticker ? (o.side === "UP" ? q.yes : q.no) : null;
     if (left > 45 && now - o.ts < 200 && o.cashed == null) { const bad = a != null && (a > o.ask + 2 || a <= o.ask - 8), tag = "call_" + id(o);
-      E.push({ kind: tierOf(o), by: o, tag, ttl: left, msg: { title: `${bad ? "SKIP · " : ""}${o.coin} ${o.side} · ${tName(o)}`, body: a == null ? `Called at ${o.ask}¢. Skip it above ${o.ask + 2}¢.` : a > o.ask + 2 ? `Called at ${o.ask}¢, already ${a}¢. Too late, skip it.` : a <= o.ask - 8 ? `Called at ${o.ask}¢, now ${a}¢. It's moving against this call.` : `Called at ${o.ask}¢, now ${a}¢. Skip it above ${o.ask + 2}¢.`, tag, cl: o.closeAt, coin: o.coin, go: "chart" } }); }
+      E.push({ kind: tierOf(o), by: o, tag, ttl: left, msg: { title: `${bad ? "SKIP · " : ""}${o.coin} ${o.side} · ${tName(o)}`, body: a == null ? `Called at ${o.ask}¢. Skip it above ${o.ask + 2}¢.` : a > o.ask + 2 ? `Called at ${o.ask}¢, already ${a}¢. Too late, skip it.` : a <= o.ask - 8 ? `Called at ${o.ask}¢, now ${a}¢. It's moving against this call.` : `Called at ${o.ask}¢, now ${a}¢. Skip it above ${o.ask + 2}¢.`, tag, cl: o.closeAt, coin: o.coin, go: "chart", o } }); }
     if (o.cashed != null && left > 0) { const tag = "cash_" + id(o); E.push({ kind: "res", by: o, tag, ttl: left, msg: { title: `💰 ${o.coin} ${o.side} cashed out`, body: `Oshi sold at ${o.cashed}¢. She called it at ${o.ask}¢.`, tag, cl: o.closeAt, coin: o.coin, go: "chart" } }); } }
   for (const t of d.trades) if (!t.sold && t.closeAt <= now && now - t.closeAt < 600) { const tag = "done_" + [t.ticker || t.coin + Math.round(t.closeAt), t.side].join("_"); E.push({ kind: "res", by: t, tag, ttl: 1800, msg: { title: `${t.won ? "✅" : "❌"} ${t.coin} ${t.side} ${t.won ? "won" : "lost"}`, body: `${usd2(t.pnl)} on paper. Called at ${t.ask}¢.`, tag, coin: t.coin, go: "record" } }); }
   return E;
@@ -82,6 +82,19 @@ async function alertRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => 
     const left = 900 - (T.now() % 900), gap = left > 140 && left < 460 ? 5 : 10; if (T.now() - t0 + gap > 54) return n; await T.sleep(gap * 1000); // checks every 5 seconds while Oshi can call
   }
 }
+// ---- the second she calls: Oshi 6.1.4 tells this Worker directly, before her minute is even saved
+const HOT = new Map();
+const hotCalls = (open, now) => { for (const [k, o] of HOT) if (o.closeAt < now) HOT.delete(k); const have = new Map(open.map((o) => [o.ticker + o.side, o])); return [...HOT.values()].filter((o) => { const h = have.get(o.ticker + o.side); return !h || (o.cashed != null && h.cashed == null); }); };
+async function hook(req, env, ctx) {
+  if (req.method !== "POST") return json({ error: "no" }, 405); const t = await req.text(); let b = null; try { b = t.length < 2000 ? JSON.parse(t) : null; } catch (e) {} if (!b) return json({ error: "bad" }, 400);
+  const kv = labKV(env), now = Date.now() / 1000;
+  if (b.kind === "hello") { if (kv && now - (+(await kv.get("push:link")) || 0) > 200) await kv.put("push:link", String(Math.round(now))); return json({ ok: 1 }); }
+  const x = b.o || {}, o = { coin: x.coin, side: x.side, ask: +x.ask, p: +x.p, tier: x.tier === "plus" ? "plus" : "classic", ticker: String(x.ticker || ""), closeAt: +x.closeAt, ts: +x.ts, cashed: b.kind === "cash" && +x.cashed > 0 ? +x.cashed : null };
+  if (!["call", "cash"].includes(b.kind) || !COINS.includes(o.coin) || !["UP", "DOWN"].includes(o.side) || !(o.ask > 0 && o.ask < 100) || !(o.closeAt > now && o.closeAt < now + 1000) || !/^KX[A-Z0-9-]{5,40}$/.test(o.ticker) || (b.kind === "cash" && o.cashed == null)) return json({ error: "bad call" }, 400);
+  if (HOT.size > 40) HOT.clear(); HOT.set(o.ticker + o.side, o); if (!kv) return json({ ok: 1 });
+  const go = (async () => { const subs = await pList(kv, env); for (const e of pEvents({ open: [o], trades: [] }, {}, now)) await pushOut(kv, e.kind === "res" ? subs.filter((s) => s.kinds.includes(tierOf(o))) : subs, e); })().catch((e) => console.log("hook error", String(e).slice(0, 120)));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(go); else await go; return json({ ok: 1 });
+}
 async function labAlerts(env, s) {
   const kv = labKV(env); if (!kv || !s) return; const w = board(s).filter((r) => r.st === "pass" && !SENT.has("lab_" + r.id + r.c)); if (!w.length) return; const subs = await pList(kv, env);
   for (const r of w) await pushOut(kv, subs, { kind: "lab", tag: "lab_" + r.id + r.c, ttl: 86400, msg: { title: `🧪 ${r.c} strategy passed the Lab`, body: `${say(STR[r.c][r.id])}: ${r.chk} paper trades, ahead in both halves. Still on paper.`, tag: "lab_" + r.id + r.c, go: "lab" } });
@@ -89,7 +102,8 @@ async function labAlerts(env, s) {
 const SW = `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 self.addEventListener("push",e=>{let d={};try{d=e.data.json()}catch(x){}let t=d.title||"Oshi Crew",b=d.body||"Open the app to see it.";
 if(d.cl){const s=Math.floor(d.cl-Date.now()/1000);if(s>0)b+=" "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+" left.";else{t="Too late · "+t;b="This one already closed."}}
-e.waitUntil(self.registration.showNotification(t,{body:b,icon:"/icon.png",tag:d.tag||"crew",data:{go:d.go||"live",coin:d.coin||""}}))});
+const keep=d.o?caches.open("crew").then(c=>c.put("/_call_"+d.tag,new Response(JSON.stringify(d.o)))).then(()=>self.clients.matchAll({type:"window",includeUncontrolled:true})).then(w=>w.forEach(x=>x.postMessage({hot:1}))).catch(()=>{}):0;
+e.waitUntil(Promise.all([keep,self.registration.showNotification(t,{body:b,icon:"/icon.png",tag:d.tag||"crew",data:{go:d.go||"live",coin:d.coin||""}})]))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const d=e.notification.data||{},m={go:d.go,coin:d.coin};e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async w=>{const c=w.find(x=>{const p=new URL(x.url).pathname;return p==="/"});if(c){c.postMessage(m);return c.focus()}return self.clients.openWindow("/#go="+(d.go||"live")+"-"+(d.coin||""))}))});`;
 const manifest = (k) => ({ name: "Oshi Crew", short_name: "Oshi Crew", id: "/", start_url: k ? "/#s=" + encodeURIComponent(k) : "/", scope: "/", display: "standalone", background_color: "#0A0C0B", theme_color: "#0A0C0B", icons: [{ src: "/icon.png", sizes: "180x180", type: "image/png" }] });
 // ---- what Oshi is thinking before she decides. Straight from her own decision log, which is fresher than her saved status
