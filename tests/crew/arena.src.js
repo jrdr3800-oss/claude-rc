@@ -23,13 +23,13 @@ function arBuys(f, now) {
 }
 async function arView(env, now) {
   if (!arenaOf(env)) return null; const f = await arGet(env), W = new Set(f.proven.filter((v) => v && COINS.includes(v.coin)).map((v) => v.id));
-  return { late: !(now - +f.beat < 300), n: W.size, moves: arMoves(f, now).slice(0, 12), past: (Array.isArray(f.calls) ? f.calls : []).filter((c) => c && c.pnl != null && c.st !== "open" && COINS.includes(c.coin)).slice(0, 8).map((c) => ({ coin: c.coin, side: c.side, ask: +c.ask, st: String(c.st), pnl: +c.pnl, n: +c.n })) };
+  return { late: !(now - +f.beat < 300), live: f.real ? 1 : 0, n: W.size, moves: arMoves(f, now).slice(0, 12), past: (Array.isArray(f.calls) ? f.calls : []).filter((c) => c && c.pnl != null && c.st !== "open" && COINS.includes(c.coin)).slice(0, 8).map((c) => ({ coin: c.coin, side: c.side, ask: +c.ask, st: String(c.st), pnl: +c.pnl, n: +c.n })) };
 }
 async function arAlerts(env, kv, subs, now) {
   if (!arenaOf(env) || !subs.some((s) => s.kinds.includes("arena"))) return 0; const f = await arGet(env); if (!(now - +f.beat < 300)) return 0; let n = 0;
   for (const p of arBuys(f, now)) { const tag = "ar_" + p.k; if (SENT.has(tag) || p.closeAt - now < 45) continue; const q = await cached("q" + p.coin, 900, 3000, () => bot(env, "/api/q?coin=" + p.coin)).catch(() => null), a = q && q.ticker === p.ticker ? (p.side === "UP" ? q.yes : q.no) : null, say = `${p.split ? "Winners are split. " : ""}${p.n} bought around`, bad = a != null && (a > p.ask + 2 || a <= p.ask - 8);
     if (!(await kv.get("push:ar:" + p.k))) await kv.put("push:ar:" + p.k, JSON.stringify(p), { expirationTtl: 1800 });
-    n += await pushOut(kv, subs, { kind: "arena", tag, ttl: p.closeAt - now, msg: { title: `${bad ? "SKIP · " : ""}🏟 ${p.coin} ${p.side} · Arena winners`, body: a == null ? `${say} ${p.ask}¢. Skip it above ${p.ask + 2}¢.` : bad ? `Bought at ${p.ask}¢, now ${a}¢. ${a > p.ask ? "Too late, skip it." : "It's moving against them."}` : `${say} ${p.ask}¢, now ${a}¢. Skip it above ${p.ask + 2}¢.`, tag, cl: p.closeAt, coin: p.coin, go: "live" } }); }
+    n += await pushOut(kv, subs, { kind: "arena", tag, ttl: p.closeAt - now, msg: { title: `${bad ? "SKIP · " : ""}🏟 ${p.coin} ${p.side} · Arena ${f.real ? "winners" : "practice"}`, body: a == null ? `${say} ${p.ask}¢. Skip it above ${p.ask + 2}¢.` : bad ? `Bought at ${p.ask}¢, now ${a}¢. ${a > p.ask ? "Too late, skip it." : "It's moving against them."}` : `${say} ${p.ask}¢, now ${a}¢. Skip it above ${p.ask + 2}¢.`, tag, cl: p.closeAt, coin: p.coin, go: "live" } }); }
   for (const s of Array.isArray(f.sold) ? f.sold : []) { if (!s || !(now - +s.e < 240)) continue; const k = s.tk + "_" + s.side; if (SENT.has("arx_" + k)) continue; let p = null; try { p = JSON.parse(await kv.get("push:ar:" + k)); } catch (e) {} if (!p || p.id !== s.id || !(p.closeAt > now)) continue;
     n += await pushOut(kv, subs, { kind: "arena", tag: "arx_" + k, ttl: p.closeAt - now, msg: { title: `🏟 ${p.coin} ${p.side}: the arena cashed out`, body: `The winner behind this call just sold. It bought at ${p.ask}¢.`, tag: "arx_" + k, cl: p.closeAt, coin: p.coin, go: "live" } }); }
   return n;

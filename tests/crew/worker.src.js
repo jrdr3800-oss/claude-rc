@@ -1,4 +1,4 @@
-// OSHI CREW 1.9.2 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.10 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
@@ -6,7 +6,7 @@
 //             Service binding named ARENA -> your Oshi Arena Worker (nova), for the arena winners
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.9.2"; // 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.10"; // 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -104,9 +104,10 @@ async function live(env) {
   // she only saves her full status every few minutes when nothing changes, so her every-minute hello decides whether she's late
   const kvL = labKV(env), link = kvL ? await Promise.race([cached("link", 10000, 60000, async () => +(await kvL.get("push:link")) || 0), new Promise((r) => setTimeout(r, 1000, 0))]).catch(() => 0) : 0;
   const arena = await Promise.race([arView(env, now), new Promise((r) => setTimeout(r, 2500, { err: 1 }))]).catch(() => ({ err: 1 })); // a slow arena never holds up the page
+  const whales = await Promise.race([whView(env), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null);
   const think = await Promise.race([thinking(env, coins), new Promise((r) => setTimeout(r, 1500, {}))]).catch(() => ({}));
   const hot = hotCalls(d.open, now), seenT = new Set(hot.map((o) => o.ticker + o.side)); d = { ...d, open: [...hot, ...d.open.filter((o) => !seenT.has(o.ticker + o.side))] };
-  return { build: BUILD, now, think, arena, engine: d.engine === "cloud" && (now - d.beat < 480 || now - link < 300) ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
+  return { build: BUILD, now, think, arena, whales, engine: d.engine === "cloud" && (now - d.beat < 480 || now - link < 300) ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
 // just the Kalshi prices, small and quick, so phones can ask every second. Read from Kalshi directly, not through the bot.
 async function quick(env) {

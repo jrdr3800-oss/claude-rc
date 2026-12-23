@@ -33,7 +33,7 @@ async function pSend(kv, r, msg, ttl) {   // one retry if the phone company's se
   for (let i = 0; ; i++) { let st = 0; try { const x = await fetch(u.href, { method: "POST", headers: { authorization: await pAuth(kv, r.k, u.origin, r.site), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(Math.max(0, Math.round(ttl))), urgency: "high" }, body: await pSeal(_un(r.sub.keys.p256dh), _un(r.sub.keys.auth), JSON.stringify(msg)), ...lim(7000) }); st = x.status; } catch (e) { console.log("push error", String(e).slice(0, 90)); }
     if ((st && st !== 429 && st < 500) || i) return st; await new Promise((z) => setTimeout(z, 700)); }
 }
-const KINDS = ["ult", "cls", "arena", "res", "lab"];
+const KINDS = ["ult", "cls", "arena", "whale", "res", "lab"];
 async function pList(kv, env) {   // taking someone's code out of CREW also stops their notifications
   const ok = new Set(await Promise.all(members(env).map((x) => sha(x[1])))), L = (await kv.list({ prefix: "push:sub:" })).keys, out = [];
   await Promise.all(L.map(async ({ name }) => { let r = null; try { r = JSON.parse(await kv.get(name)); } catch (e) {} if (!r) return; if (!ok.has(r.who)) return kv.delete(name); out.push({ ...r, id: name }); })); return out;
@@ -82,6 +82,7 @@ async function alertRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => 
         // results only go to phones that also get that kind of call
         await Promise.all(pEvents(d, asks, T.now()).filter((e) => !SENT.has(e.tag)).map(async (e) => { n += await pushOut(kv, e.kind === "res" ? subs.filter((s) => s.kinds.includes(tierOf(e.by))) : subs, e); })); } } catch (e) { console.log("alert error", String(e).slice(0, 120)); }
     try { n += await arAlerts(env, kv, subs, T.now()); } catch (e) { console.log("arena alert error", String(e).slice(0, 120)); }
+    try { n += await whAlerts(env, kv, subs, T.now()); } catch (e) { console.log("whale alert error", String(e).slice(0, 120)); }
     const left = 900 - (T.now() % 900), gap = (left > 140 && left < 460) || arenaOf(env) ? 5 : 10; if (T.now() - t0 + gap > 54) return n; await T.sleep(gap * 1000); // checks every 5 seconds while Oshi can call
   }
 }
