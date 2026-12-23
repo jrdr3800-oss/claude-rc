@@ -3,16 +3,19 @@
 // - after a strategy decides, it waits 1 second, reads the book again and fills there, level by level. Price ran more than 2¢ = missed, like a real order
 // - fixed line-up, so every record is clean. PROVEN needs 200+ trades, an average clearly above luck, and both halves in profit
 // Nothing here can place an order.
-// Setup: paste over BTC Pro (same D1 database DB and Cron Trigger "* * * * *"). It uses its own rows, so BTC Pro's record is kept.
+// Setup: a Worker with a D1 database bound as DB + Cron Trigger "* * * * *". It uses its own rows, so it starts clean.
 const BUILD = "REAL 1.0";
 const KAPI = "https://api.elections.kalshi.com/trade-api/v2";
 const UA = { "User-Agent": "oshi-real/1.0", Accept: "application/json" };
 let SR = 0, FAIL = null;
-async function cGet(u, again) {   // Kalshi busy: one more try, half a second later
+let KT = 0;   // Kalshi allows about 200 points a second: an order book costs 10, a trade list 50, a market list 100. This stays under 150, never in a burst
+const kCost = (u) => (u.includes("/orderbook") ? 10 : u.includes("/markets/trades") ? 50 : 100);
+async function cGet(u, again) {
+  if (u.includes("kalshi")) { const n = Date.now(), w = Math.max(0, Math.min(6000, KT - n)); KT = n + w + kCost(u) * 6.7; if (w) await sleep(w); }
   if (SR >= 700) return null;
   SR++;
   const who = u.includes("kalshi") ? "Kalshi" : "Coinbase";
-  try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); if (r.status === 429 && !again) { try { await r.body?.cancel(); } catch (e) {} await sleep(300 + Math.random() * 500); return cGet(u, 1); } FAIL = { who, code: r.status }; return null; }
+  try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); if (r.status === 429 && (again || 0) < 3) { try { await r.body?.cancel(); } catch (e) {} await sleep(300 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL = { who, code: r.status }; return null; }
   catch (e) { FAIL = { who, code: 0, msg: String((e && e.message) || e).slice(0, 80) }; return null; }
 }
 const rr2 = (x) => Math.round(x * 100) / 100;
@@ -141,8 +144,6 @@ const START = {};
   X("wS250", WH, "🐋 Whale $250+ · stop 10", { whale: 250, stop: 10 }); X("wS1k", WH, "🐋 Whale $1000+ · stop 10", { whale: 1000, stop: 10 });   // 10
 }
 const MODES = {};
-// BTC Pro's 19 strategies: [id, parent, name, the one change, old arena record]
-const ROST = [["g166", "v8hW", "🔥 Best edge 8+ · 10–85¢", {"askMin": 10}, [559, 323, 667.44]], ["g204", "v8vW", "🔥 Best edge 8+ · sell at value · 10–85¢", {"askMin": 10}, [566, 520, 599.87]], ["v10vW", "v10vW", "🔥 Best edge 10+ · sell at value · 15–85¢", {}, [483, 443, 553.39]], ["g186", "v10vW", "🔥 Best edge 10+ · sell at value · trend guard", {"guard": 1}, [481, 441, 547.82]], ["v12vW", "v12vW", "🔥 Best edge 12+ · sell at value · 15–85¢", {}, [392, 355, 544.8]], ["g76", "v8vW", "🔥 Best edge 8+ · sell at value · buys until 1 min left", {"minLeft": 60}, [558, 514, 531.16]], ["v8h", "v8h", "🔥 Best edge 8+", {}, [484, 296, 529.66]], ["g52", "v10vW", "🔥 Best edge 10+ · sell at value · stops at 3 min left", {"minLeft": 180}, [468, 434, 524.27]], ["v8hC", "v8hC", "🔥 Best edge 8+ · calm", {}, [429, 255, 522.37]], ["g237", "v8hC", "🔥 Best edge 8+ · calm · stops at 3 min left", {"minLeft": 180}, [419, 250, 517.38]], ["sv", "sv", "⚡ Scalp · to value", {}, [524, 495, 406.82]], ["g185", "svC", "⚡ Scalp · to value · calm · from 25¢", {"askMin": 25}, [485, 448, 398.59]], ["g191", "swC", "⚡ Scalp · value or 3 min · calm · Hora 8¢+", {"edge": 8}, [377, 343, 390.11]], ["g83", "sw", "⚡ Scalp · value or 3 min · buys until 1 min left", {"minLeft": 60}, [526, 469, 372.23]], ["g187", "d6G", "🎯 Dip · Hora sure · guarded · holds to the end", {"tp": 0}, [247, 139, 356.1]], ["g23", "dv", "🎯 Dip · Hora sure · sell at value · from 14 min", {"maxLeft": 840}, [283, 275, 346.33]], ["dv", "dv", "🎯 Dip · Hora sure · sell at value", {}, [253, 245, 309.44]], ["g84", "oMG", "🚀 Oshi-style momentum · guarded · from 13 min", {"maxLeft": 780}, [267, 244, 138.6]], ["wE250", "wE250", "🐋 Whale detector · $250+ buyer · Hora 6¢+", {}, [499, 311, 327.88]]];
 const LINE = (() => {
   const L = [], pick = (k, id) => { const [b, n, x] = START[k]; L.push([id || k, Object.assign({}, b, x), n]); }, add = (id, b, x, n) => L.push([id, Object.assign({}, b, x), n]);
   for (const e of [8, 12, 15]) for (const x of ["h", "v"]) for (const f of ["", "C", "L", "W"]) pick("v" + e + x + f);                    // 24 🔥 the arenas' own winners
@@ -157,9 +158,8 @@ const LINE = (() => {
   add("w1T", WX, { wx: 1, tp: 5 }, "🐋 Copy whales · sell +5"); add("w1L", WX, { wx: 1, maxLeft: 360 }, "🐋 Copy whales · late round"); add("w1C", WX, { wx: 1, askMin: 10, askMax: 45 }, "🐋 Copy cheap whales 10–45¢"); add("w1F", WX, { wx: 1, fd: 1 }, "🐋 Bet AGAINST whales"); add("w1G", WX, { wx: 1, fd: 1, edge: 0 }, "🐋 Bet AGAINST whales · Hora agrees");
   add("p", WX, { f: "pre", pre: 1 }, "🔮 Whale coming · get in first"); add("pE", WX, { f: "pre", pre: 1, edge: 0 }, "🔮 Whale coming · Hora agrees"); add("pT", WX, { f: "pre", pre: 1, tp: 4 }, "🔮 Whale coming · sell +4"); add("p1", WX, { f: "pre", pre: 1, hold: 60 }, "🔮 Whale coming · out after 1 min");
   add("x1", { f: "ctl", minLeft: 180, maxLeft: 420, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip"); add("x2", { f: "ctl", minLeft: 480, maxLeft: 780, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip · early");
-  // everything the other bots had: BTC Pro's 19 and all 150 of Arena 2's starting strategies
+  // and all 150 of Arena 2's starting strategies
   const have = new Set(L.map((x) => x[0]));
-  for (const [id, par, name, x] of ROST) if (!have.has(id)) { have.add(id); L.push([id, Object.assign({}, START[par][0], START[par][2], x), name]); }
   for (const id of Object.keys(START)) if (!have.has(id)) { have.add(id); pick(id); }
   return L;
 })();
@@ -223,8 +223,6 @@ function fix(S) {
     if (!M.a) M.a = blankA(); if (!M.from) M.from = Date.now() / 1000; }
   return S;
 }
-// BTC Pro's saved record, read only, shown on the strategies that came from it
-let PRO = null; async function proOld(env) { if (PRO) return PRO; try { const r = await env.DB.prepare("SELECT v FROM kv WHERE k = 'btcpro'").first(), m = r ? JSON.parse(r.v).m || {} : {}; const o = {}; for (const [id] of ROST) { const a = m[id] && m[id].c && m[id].c.BTC && m[id].c.BTC.a; if (a && a.n) o[id] = { n: a.n, w: a.w, tot: a.tot }; } return PRO = o; } catch (e) { return {}; } }
 let READY = false;
 async function load(env) {
   if (!READY) { await env.DB.prepare("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)").run(); READY = true; }
@@ -279,9 +277,9 @@ async function discover(S, sr, now) {
 
 // one look at every market
 async function look(S) {
-  const now = Date.now() / 1000; let ch = false;
+  let now = Date.now() / 1000, ch = false;
   // 1) settle finished hours (a few per look; one request serves every fighter)
-  const evs = [...new Set(Object.values(S.m).flatMap((M) => M.open.filter((o) => now >= o.close + 90).map((o) => o.ev)))].slice(0, 8);
+  const evs = [...new Set(Object.values(S.m).flatMap((M) => M.open.filter((o) => now >= o.close + 90).map((o) => o.ev)))].slice(0, 4);
   for (const ev of evs) {
     const j = await cGet(KAPI + "/markets?event_ticker=" + encodeURIComponent(ev) + "&limit=1000"), res = {};
     for (const m of (j && j.markets) || []) if (m.result === "yes" || m.result === "no") res[m.ticker] = m.result;
@@ -313,6 +311,7 @@ async function look(S) {
   const watch = [];
   for (const sr of SERIES) { const u = S.u[sr.s]; if (u && u.mk && now < u.close) for (const mk of u.mk) watch.push(Object.assign({ sr, ev: u.ev, close: u.close }, mk)); }
   // the live book and a fresh coin price at the same moment, so a strategy never compares an old price with a new one
+  now = Date.now() / 1000;
   const B = {}, near = watch.filter((w) => w.close - now > 5);
   await Promise.all([...near.map(async (w) => { const b = await bookOf(w.tk); if (b) B[w.tk] = b; }), ...[...new Set(near.map((w) => w.sr.coin))].map(async (c) => { const p = await spotOf(c); if (p) spot[c] = p; })]);
   // 4b) 🐋 new trades since the last look, on every live round
@@ -486,7 +485,7 @@ export default {
       if (!env || !env.DB) return json({ error: "setup: add a D1 database binding named DB (Worker > Settings > Bindings)" }, 503);
       let S = await load(env);
       if (Date.now() / 1000 - (S.beat || 0) > 25 && Date.now() / 1000 - (S.cron || 0) > 90) { try { await run(env, "page"); } catch (e) {} S = await load(env); }
-      S.pinSet = !!env.PIN; const V = view(S), O = await proOld(env); for (const r of V.rows) if (O[r.id]) r.old = O[r.id]; return json(V);
+      S.pinSet = !!env.PIN; return json(view(S));
     }
     if (url.pathname === "/api/set" && req.method === "POST") {
       if (!env || !env.DB) return json({ error: "no database" }, 503);
@@ -635,7 +634,7 @@ function card(r,i,k){const x=k?r.c[k]:r,b=k?x.badge:best(r),wr=x.n?Math.round(x.
  h+='<div class="nm"><b>'+esc(r.name)+'</b><span><i class="bd '+b+'">'+BD[b]+'</i> '+(x.n?x.w+"–"+(x.n-x.w)+" · "+wr+"% · "+(x.avg[0]<0?"-":"+")+"$"+Math.abs(x.avg[0]).toFixed(2)+" a trade":"no trades yet")+(k&&x.trial!=null&&x.trial!=="P"?(x.trial==="F"?" · trial failed":" · 🏁 trial "+x.trial+"/30"):"")+(k&&x.bench?" · "+x.bench:"")+'</span>';
  if(!k)h+='<span class="cc">'+CO.map((c)=>{const y=r.c[c];return '<i class="'+y.badge+' '+(y.off?"mu":cls(y.tot))+'">'+c+" "+(y.off?"—":sm(y.tot))+'</i>'}).join("")+'</span>';
  if(x.n&&x.n<200)h+='<div class="tst"><i style="width:'+x.n/2+'%"></i></div>';
- h+='</div><div class="pnl"><b class="'+cls(x.tot)+'">'+money(x.tot)+'</b>'+(k?spark(x.eq):"")+'</div></div><div class="more"><div class="desc">'+esc(r.desc)+(r.old?' <b>Its BTC Pro record</b> (BTC only, before this arena): '+money(r.old.tot)+' over '+r.old.n+' trades, '+Math.round(r.old.w/r.old.n*100)+'% won.':'')+(r.miss?' Missed '+r.miss+' because the price ran before a real order could fill.':'')+'</div>';
+ h+='</div><div class="pnl"><b class="'+cls(x.tot)+'">'+money(x.tot)+'</b>'+(k?spark(x.eq):"")+'</div></div><div class="more"><div class="desc">'+esc(r.desc)+(r.miss?' Missed '+r.miss+' because the price ran before a real order could fill.':'')+'</div>';
  h+='<table class="tbl"><tr><th>COIN</th><th>TRADES</th><th>WON</th><th>PROFIT</th><th>RETURN</th><th>STATUS</th></tr>'+CO.map((c)=>{const y=r.c[c];return '<tr><td>'+c+'</td><td>'+y.n+'</td><td>'+(y.n?Math.round(y.w/y.n*100)+"%":"—")+'</td><td class="'+cls(y.tot)+'">'+money(y.tot)+'</td><td>'+y.roi+'%</td><td>'+BD[y.badge]+(y.trial!=null&&y.trial!=="P"&&y.trial!=="F"?" "+y.trial+"/30":"")+'</td></tr>'}).join("")+'</table>';
  const op=r.open.filter((o)=>!k||o.coin===k),ls=r.last.filter((o)=>!k||o.coin===k);
  if(op.length){h+='<div class="sec">OPEN NOW</div>';for(const o of op)h+='<div class="tr"><span>'+o.coin+" "+side(o.side)+" @"+o.ask+"¢ · Hora "+o.fair+'¢</span><b>ends '+hm(o.close)+'</b></div>'}

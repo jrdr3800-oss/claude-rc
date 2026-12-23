@@ -8,10 +8,10 @@ cut("// BTC Pro (1.0)","const BUILD",`// Oshi Real Arena (1.0) · Kalshi's 15-mi
 // - after a strategy decides, it waits 1 second, reads the book again and fills there, level by level. Price ran more than 2¢ = missed, like a real order
 // - fixed line-up, so every record is clean. PROVEN needs 200+ trades, an average clearly above luck, and both halves in profit
 // Nothing here can place an order.
-// Setup: paste over BTC Pro (same D1 database DB and Cron Trigger "* * * * *"). It uses its own rows, so BTC Pro's record is kept.
+// Setup: a Worker with a D1 database bound as DB + Cron Trigger "* * * * *". It uses its own rows, so it starts clean.
 `);
 one('const BUILD = "BTC 1.0"','const BUILD = "REAL 1.0"');one('"btc-pro/1.0"','"oshi-real/1.0"');one("if (SR >= 120) return null;   // paid plan: room for the whale watch","if (SR >= 700) return null;");
-one("await fetch(u, { headers: UA }); if (r.ok) return await r.json(); FAIL","await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); if (r.status === 429 && !again) { try { await r.body?.cancel(); } catch (e) {} await sleep(300 + Math.random() * 500); return cGet(u, 1); } FAIL");one("async function cGet(u) {","async function cGet(u, again) {   // Kalshi busy: one more try, half a second later");
+one("await fetch(u, { headers: UA }); if (r.ok) return await r.json(); FAIL","await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); if (r.status === 429 && (again || 0) < 3) { try { await r.body?.cancel(); } catch (e) {} await sleep(300 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL");one("async function cGet(u) {","let KT = 0;   // Kalshi allows about 200 points a second: an order book costs 10, a trade list 50, a market list 100. This stays under 150, never in a burst\nconst kCost = (u) => (u.includes(\"/orderbook\") ? 10 : u.includes(\"/markets/trades\") ? 50 : 100);\nasync function cGet(u, again) {\n  if (u.includes(\"kalshi\")) { const n = Date.now(), w = Math.max(0, Math.min(6000, KT - n)); KT = n + w + kCost(u) * 6.7; if (w) await sleep(w); }");
 one('const COINS = { BTC: "BTC-USD" };','const COINS = { BTC: "BTC-USD", ETH: "ETH-USD", SOL: "SOL-USD", XRP: "XRP-USD" };');
 one('  { s: "KXBTC15M", coin: "BTC", kind: "15m" },','  { s: "KXBTC15M", coin: "BTC", kind: "15m" }, { s: "KXETH15M", coin: "ETH", kind: "15m" }, { s: "KXSOL15M", coin: "SOL", kind: "15m" }, { s: "KXXRP15M", coin: "XRP", kind: "15m" },');
 cut("const BOOK_N = 4;","// ---------- the brain",`// Kalshi's order book lists bids only. Buying UP takes the best DOWN bids (price = 100 - bid) and the other way round. Prices in cents, tenths kept.
@@ -39,9 +39,8 @@ const LINE = (() => {
   add("w1T", WX, { wx: 1, tp: 5 }, "🐋 Copy whales · sell +5"); add("w1L", WX, { wx: 1, maxLeft: 360 }, "🐋 Copy whales · late round"); add("w1C", WX, { wx: 1, askMin: 10, askMax: 45 }, "🐋 Copy cheap whales 10–45¢"); add("w1F", WX, { wx: 1, fd: 1 }, "🐋 Bet AGAINST whales"); add("w1G", WX, { wx: 1, fd: 1, edge: 0 }, "🐋 Bet AGAINST whales · Hora agrees");
   add("p", WX, { f: "pre", pre: 1 }, "🔮 Whale coming · get in first"); add("pE", WX, { f: "pre", pre: 1, edge: 0 }, "🔮 Whale coming · Hora agrees"); add("pT", WX, { f: "pre", pre: 1, tp: 4 }, "🔮 Whale coming · sell +4"); add("p1", WX, { f: "pre", pre: 1, hold: 60 }, "🔮 Whale coming · out after 1 min");
   add("x1", { f: "ctl", minLeft: 180, maxLeft: 420, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip"); add("x2", { f: "ctl", minLeft: 480, maxLeft: 780, askMin: 25, askMax: 75, edge: -99 }, { rnd: 1 }, "🪙 Coin flip · early");
-  // everything the other bots had: BTC Pro's 19 and all 150 of Arena 2's starting strategies
+  // and all 150 of Arena 2's starting strategies
   const have = new Set(L.map((x) => x[0]));
-  for (const [id, par, name, x] of ROST) if (!have.has(id)) { have.add(id); L.push([id, Object.assign({}, START[par][0], START[par][2], x), name]); }
   for (const id of Object.keys(START)) if (!have.has(id)) { have.add(id); pick(id); }
   return L;
 })();
@@ -56,12 +55,13 @@ one("const P = M.c[o.coin] || (M.c[o.coin] = blankP()), a = P.a, p = o.pnl || 0;
 one("cs: {}, rd: {} }; }\nfunction fix","cs: {}, rd: {}, wh: {}, wf: { n: 0, h: 0, bn: 0, bh: 0, q: [] } }; }\nfunction fix");
 one('"pf", "cs", "rd"]) if','"pf", "cs", "rd", "wh"]) if');one('if (!M.from) M.from = Date.now() / 1000; }',"if (!M.a) M.a = blankA(); if (!M.from) M.from = Date.now() / 1000; }");
 s=s.replaceAll("'btcprocs'","'realarenas'").replaceAll("'btcpro'","'realarena'");one("btcpro cron","real arena cron");
-cut("// ---------- SURVIVAL MODE","// the active line-up","");cut("// one change to one setting","const ROST =","// BTC Pro's 19 strategies: [id, parent, name, the one change, old arena record]\n");
+cut("// ---------- SURVIVAL MODE","// the active line-up","");cut("// one change to one setting","// each strategy = its arena parent","");
 cut("// each strategy = its arena parent","const cnt =","for (const [id, C0, name] of LINE) { const C = Object.assign({}, C0, { name }); for (const k of Object.keys(C)) if (C[k] === 0 && k !== \"edge\") delete C[k]; C.desc = describe(C); MODES[id] = C; }\n");
 one("if (C.dip) p.push(\"after a \"","if (C.wx) p.push((C.fd ? \"on the OTHER side, \" : \"\") + \"within 30 sec of \" + (C.wx > 1 ? \"one of the biggest whales (\" + C.wx + \"× whale size)\" : \"a whale order\")); if (C.pre) p.push(\"when the forecast says a whale is likely within 30 sec, on the side it expects\"); if (C.rnd) p.push(\"picks a side at random. Anything that can't beat this is worth nothing\");\n  if (C.dip) p.push(\"after a \"");
 // the look
-one(".map((o) => o.ev)))].slice(0, 3);",".map((o) => o.ev)))].slice(0, 8);");one("S.px[c] = h.slice(-90); }","S.px[c] = h.slice(-140); }");one("keep[tk] = hist.slice(-16);","keep[tk] = hist.slice(-45);");
+one(".map((o) => o.ev)))].slice(0, 3);",".map((o) => o.ev)))].slice(0, 4);");one("  const now = Date.now() / 1000; let ch = false;","  let now = Date.now() / 1000, ch = false;");one("S.px[c] = h.slice(-90); }","S.px[c] = h.slice(-140); }");one("keep[tk] = hist.slice(-16);","keep[tk] = hist.slice(-45);");
 cut("  const q = {};\n  for (let i = 0;","  // 5) every fighter",`  // the live book and a fresh coin price at the same moment, so a strategy never compares an old price with a new one
+  now = Date.now() / 1000;
   const B = {}, near = watch.filter((w) => w.close - now > 5);
   await Promise.all([...near.map(async (w) => { const b = await bookOf(w.tk); if (b) B[w.tk] = b; }), ...[...new Set(near.map((w) => w.sr.coin))].map(async (c) => { const p = await spotOf(c); if (p) spot[c] = p; })]);
   // 4b) 🐋 new trades since the last look, on every live round
@@ -96,8 +96,6 @@ one("n: Object.keys(q).length,","n: Object.keys(B).length,");
 one("await sleep(Math.max(0, t0 + k * 15000 - Date.now()));","{ const w = t0 + k * 9500 - Date.now(); if (w < -4000 || Date.now() - t0 > 51000) continue; await sleep(Math.max(0, w)); }");one("if (SR > 100) break;","if (SR > 640) break;");
 s=s.replaceAll("BTC Pro: fixed line-up, no evolution, no benching","fixed line-up, no evolution, no benching");
 // view + feed
-one("S.pinSet = !!env.PIN; return json(view(S));","S.pinSet = !!env.PIN; const V = view(S), O = await proOld(env); for (const r of V.rows) if (O[r.id]) r.old = O[r.id]; return json(V);");
-one("let READY = false;","// BTC Pro's saved record, read only, shown on the strategies that came from it\nlet PRO = null; async function proOld(env) { if (PRO) return PRO; try { const r = await env.DB.prepare(\"SELECT v FROM kv WHERE k = 'btcpro'\").first(), m = r ? JSON.parse(r.v).m || {} : {}; const o = {}; for (const [id] of ROST) { const a = m[id] && m[id].c && m[id].c.BTC && m[id].c.BTC.a; if (a && a.n) o[id] = { n: a.n, w: a.w, tot: a.tot }; } return PRO = o; } catch (e) { return {}; } }\nlet READY = false;");
 cut("function badge(P, pf) {","const thin =","const badge = (P) => grade(P.a);\n");
 one("the scoreboard, per coin: PROVEN (passed its trial there), BENCHED, STRONG (20+ trades, 60%+ won, up), WEAK (losing), NEW (<10)","the scoreboard: PROVEN (see grade), AHEAD (50+ trades, up by more than its error bar), OK, LOSING, NEW (<20)");
 one("return { id, f: C.f, name: C.name,","return { id, badge: grade(M.a), avg: avgSe(M.a).map((x) => Math.round(x * 1000) / 1000), miss: M.miss || 0, f: C.f, name: C.name,");
@@ -125,7 +123,7 @@ one('proven:"🏁 PROVEN",strong:"STRONG",weak:"WEAK"','proven:"🏁 PROVEN",str
 one('["val","🔥 BEST"],["wh","🐋 WHALES"]]','["val","🔥 BEST"],["chp","💸 CHEAP"],["safe","⭐ SAFE"],["wh","🐋 WHALE"],["pre","🔮 COMING"]]');
 one('" · "+wr+"%":"no trades yet")','" · "+wr+"% · "+(x.avg[0]<0?"-":"+")+"$"+Math.abs(x.avg[0]).toFixed(2)+" a trade":"no trades yet")');
 one("h+='</div><div class=\"pnl\"><b","if(x.n&&x.n<200)h+='<div class=\"tst\"><i style=\"width:'+x.n/2+'%\"></i></div>';\n h+='</div><div class=\"pnl\"><b");one("</style></head>",".tst{height:3px;background:#151d29;margin-top:6px}.tst i{display:block;height:3px;background:var(--tl)}.wg{height:10px;background:#151d29;margin:8px 0 6px;overflow:hidden}.wg i{display:block;height:100%;background:linear-gradient(90deg,#19f0d0,#ffb627)}\n</style></head>");
-one("esc(r.desc)+'</div>'","esc(r.desc)+(r.old?' <b>Its BTC Pro record</b> (BTC only, before this arena): '+money(r.old.tot)+' over '+r.old.n+' trades, '+Math.round(r.old.w/r.old.n*100)+'% won.':'')+(r.miss?' Missed '+r.miss+' because the price ran before a real order could fill.':'')+'</div>'");
+one("esc(r.desc)+'</div>'","esc(r.desc)+(r.miss?' Missed '+r.miss+' because the price ran before a real order could fill.':'')+'</div>'");
 cut("function best(r){","function grave","const best=(r)=>r.badge;\n");cut("function grave(","function list(","");
 one("const R=J.rows,E=J.evo||{grave:[]};","const R=J.rows;");
 one('<small>All 19 · live book</small>','<small>All strategies</small>');one("fixed line-up · live order book</span>","fixed line-up · real prices</span>");
@@ -143,5 +141,4 @@ one("function draw(){",`function whales(){const F=J.wf,$=(n)=>"$"+Math.round(n).
 function draw(){`);
 one('" STRATEGIES · LIVE BOOK · v"+j.build.replace("BTC ","")','" · REAL PRICES · v"+j.build.replace("REAL ","")');
 s=s.replaceAll('+(r.ya','+(r.ya');
-{const i=s.indexOf("// BTC Pro's 19 strategies"),j=s.indexOf("\n",s.indexOf("const ROST =",i))+1,x=s.slice(i,j);s=s.slice(0,i)+s.slice(j);one("const LINE = (() => {",x+"const LINE = (() => {")}
 fs.writeFileSync(OUT,s);console.log("wrote",OUT,s.length);

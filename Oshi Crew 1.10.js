@@ -452,8 +452,8 @@ function whGuess(W, coin, now, left) {
 }
 // ---- 🐋 whales on the crew app: read straight from Kalshi's public trades, only while someone is watching or wants whale alerts
 const WHM = new Map(), W_BIG = 2.5;
-const whalesNow = (env) => cached("wh", 2500, 12000, async () => {
-  const out = {}; await Promise.all(COINS.map(async (c) => { try {
+const whalesNow = (env) => cached("wh", 8000, 20000, async () => {
+  const out = {}; await Promise.all(COINS.map(async (c, i) => { try { if (i) await new Promise((r) => setTimeout(r, i * 150)); // spaced out: Kalshi limits how much one address can ask for
     const now = Date.now() / 1000, cl = Math.ceil((now + 0.001) / 900) * 900, b = C.get("q" + c)?.v, m = b && b.ticker && Math.abs(b.closeAt - cl) < 2 ? b : await cached("q" + c, 900, 6000, () => bot(env, "/api/q?coin=" + c)); if (!m.ticker || !(m.closeAt > now)) return;
     let Z = WHM.get(c); if (!Z || Z.tk !== m.ticker) WHM.set(c, Z = whNew(m.ticker)); let cur = "", rows = []; const from = Math.floor(Z.last && now - Z.last < 95 ? Z.last - 2 : m.closeAt - 900);
     for (let i = 0; i < 3; i++) { const j = await jget(`${KA}/markets/trades?limit=1000&ticker=${m.ticker}&min_ts=${from}${cur ? "&cursor=" + encodeURIComponent(cur) : ""}`); rows = rows.concat(j.trades || []); cur = j.cursor || ""; if (!cur || (j.trades || []).length < 1000) break; }
