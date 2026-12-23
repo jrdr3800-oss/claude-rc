@@ -1,11 +1,12 @@
-// OSHI CREW 1.8 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.9 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
+//             Service binding named ARENA -> your Oshi Arena Worker (nova), for the arena winners
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.8.0"; // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.9.0"; // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -18,13 +19,14 @@ const crewRaw = (env) => { for (const k of Object.keys(env)) if (k.trim().toUppe
 const okCode = (c) => c.length >= 8 && c.length <= 64;
 const members = (env) => crewRaw(env).split(/[,;\n]/).map((x) => { const i = x.search(/[:\uff1a=]/); return i >= 0 ? [x.slice(0, i).trim() || "Me", norm(x.slice(i + 1))] : ["Me", norm(x)]; }).filter((x) => okCode(x[1])).slice(0, 12);
 // the bot connection: BOT if it's there, otherwise the only service binding there is
-const botOf = (env) => { const f = Object.keys(env).filter((k) => env[k] && typeof env[k] === "object" && typeof env[k].fetch === "function" && k !== "ASSETS"), n = f.find((k) => k.trim().toUpperCase() === "BOT") || (f.length === 1 ? f[0] : null); return n ? env[n] : null; };
+const botOf = (env) => { const f = Object.keys(env).filter((k) => env[k] && typeof env[k] === "object" && typeof env[k].fetch === "function" && k !== "ASSETS" && k.trim().toUpperCase() !== "ARENA"), n = f.find((k) => k.trim().toUpperCase() === "BOT") || (f.length === 1 ? f[0] : null); return n ? env[n] : null; };
 async function setupState(env) {   // says only which step is missing, never a name or code
   const crew = members(env).length ? "ok" : crewRaw(env).trim() ? "short" : "missing", b = botOf(env); let link = "missing";
   if (b) try { const v = await cached("ver", 30000, 60000, () => bot(env, "/api/ver")); link = v && v.v ? "ok" : "wrong"; } catch (e) { link = "wrong"; }
   let alerts = "kv"; const kv = labKV(env); if (kv) try { alerts = Date.now() / 1000 - (+(await kv.get("push:beat")) || 0) < 900 ? "ok" : "cron"; } catch (e) { alerts = "cron"; }
   let instant = false; if (kv) try { instant = Date.now() / 1000 - (+(await kv.get("push:link")) || 0) < 900; } catch (e) {}
-  return { build: BUILD, crew, bot: link, alerts, instant, ready: crew === "ok" && link === "ok" };
+  let arena = "missing"; if (arenaOf(env)) try { arena = "ok " + String((await arGet(env)).build || "").slice(0, 8); } catch (e) { arena = "wrong"; }
+  return { build: BUILD, crew, bot: link, alerts, instant, arena, ready: crew === "ok" && link === "ok" };
 }
 async function who(req, env) {
   let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} c = norm(c).replace(/^[^:]*:/, ""); if (!okCode(c)) return null;
@@ -99,9 +101,10 @@ async function live(env) {
   COINS.forEach((c, i) => { const k = q[i], l = d.last[c] || {}, on = k && k.ticker && k.closeAt > now;
     coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null }; });
   { const l = await labP, old = C.get("labc"); Object.assign(coins, l || (old && Date.now() - old.t < 15000 ? old.v : Object.fromEntries(LK.map((c) => [c, { ticker: null, lab: 1 }])))); } // slow new-coin prices never hold up Oshi's calls
+  const arena = await Promise.race([arView(env, now), new Promise((r) => setTimeout(r, 2500, { err: 1 }))]).catch(() => ({ err: 1 })); // a slow arena never holds up the page
   const think = await Promise.race([thinking(env, coins), new Promise((r) => setTimeout(r, 1500, {}))]).catch(() => ({}));
   const hot = hotCalls(d.open, now), seenT = new Set(hot.map((o) => o.ticker + o.side)); d = { ...d, open: [...hot, ...d.open.filter((o) => !seenT.has(o.ticker + o.side))] };
-  return { build: BUILD, now, think, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
+  return { build: BUILD, now, think, arena, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
 __LAB__
 __ALERTS__
