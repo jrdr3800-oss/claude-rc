@@ -72,9 +72,11 @@ function pEvents(d, asks, now) {   // same rule as the Live tab: skip it if the 
 }
 async function alertRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const kv = labKV(env); if (!kv) return null; const t0 = T.now(); if (t0 - (+(await kv.get("push:beat")) || 0) > 200) await kv.put("push:beat", String(Math.round(t0)));
-  if (!botOf(env) || !members(env).length) return null; let subs = await pList(kv, env), n = 0; if (!subs.length) return 0;
-  for (;;) {
-    const a = T.now(); try { const d = await cached("db", 4000, 15000, async () => shape(await bot(env, "/api/db"))), asks = {};
+  if (!botOf(env) || !members(env).length) return null; let subs = await pList(kv, env), n = 0, k = 0; if (!subs.length) return 0;
+  // Cloudflare allows 32 bot-to-bot calls per run. When Oshi tells us about calls herself, her full list is only a backup, so ask for it less often.
+  const inst = t0 - (+(await kv.get("push:link")) || 0) < 240;
+  for (;; k++) {
+    const a = T.now(); if (!inst || k % 4 === 0) try { const d = await cached("db", 4000, 15000, async () => shape(await bot(env, "/api/db"))), asks = {};
       const fresh = pEvents(d, asks, a).filter((e) => !SENT.has(e.tag)); if (fresh.length) {
         await Promise.all([...new Set(d.open.map((o) => o.coin))].map(async (c) => { asks[c] = await cached("q" + c, 900, 3000, () => bot(env, "/api/q?coin=" + c)).catch(() => null); }));
         // results only go to phones that also get that kind of call
@@ -89,7 +91,7 @@ const hotCalls = (open, now) => { for (const [k, o] of HOT) if (o.closeAt < now)
 async function hook(req, env, ctx) {
   if (req.method !== "POST") return json({ error: "no" }, 405); const t = await req.text(); let b = null; try { b = t.length < 2000 ? JSON.parse(t) : null; } catch (e) {} if (!b) return json({ error: "bad" }, 400);
   const kv = labKV(env), now = Date.now() / 1000;
-  if (b.kind === "hello") { if (kv && now - (+(await kv.get("push:link")) || 0) > 200) await kv.put("push:link", String(Math.round(now))); return json({ ok: 1 }); }
+  if (b.kind === "hello") { if (kv && now - (+(await kv.get("push:link")) || 0) > 50) await kv.put("push:link", String(Math.round(now))); return json({ ok: 1 }); }
   const x = b.o || {}, o = { coin: x.coin, side: x.side, ask: +x.ask, p: +x.p, tier: x.tier === "plus" ? "plus" : "classic", ticker: String(x.ticker || ""), closeAt: +x.closeAt, ts: +x.ts, cashed: b.kind === "cash" && +x.cashed > 0 ? +x.cashed : null };
   if (!["call", "cash"].includes(b.kind) || !COINS.includes(o.coin) || !["UP", "DOWN"].includes(o.side) || !(o.ask > 0 && o.ask < 100) || !(o.closeAt > now && o.closeAt < now + 1000) || !/^KX[A-Z0-9-]{5,40}$/.test(o.ticker) || (b.kind === "cash" && o.cashed == null)) return json({ error: "bad call" }, 400);
   if (HOT.size > 40) HOT.clear(); HOT.set(o.ticker + o.side, o); if (!kv) return json({ ok: 1 });

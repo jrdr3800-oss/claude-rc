@@ -1,4 +1,4 @@
-// OSHI CREW 1.9 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 1.9.2 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
@@ -6,7 +6,7 @@
 //             Service binding named ARENA -> your Oshi Arena Worker (nova), for the arena winners
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.9.0"; // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "1.9.2"; // 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -99,12 +99,23 @@ async function live(env) {
     ...COINS.map((c) => cached("s" + c, 2500, 6000, async () => { const r = await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/ticker`, { headers: { "user-agent": "crew-page", accept: "application/json" }, ...lim(6000) }); if (!r.ok) throw new Error("price " + r.status); const p = Number((await r.json()).price); if (!(p > 0)) throw new Error("no price"); return p; }).catch(() => null))]);
   let [d, ...q] = res0; const now = Date.now() / 1000, coins = {};
   COINS.forEach((c, i) => { const k = q[i], l = d.last[c] || {}, on = k && k.ticker && k.closeAt > now;
-    coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null }; });
+    coins[c] = { ticker: on ? k.ticker : null, closeAt: on ? k.closeAt : null, yes: on ? k.yes : null, no: on ? k.no : null, spot: q[i + 4], target: on && l.tk === k.ticker ? l.target ?? null : null, why: on && l.tk === k.ticker ? l.why || null : null, whyAt: l.t || 0 }; });
   { const l = await labP, old = C.get("labc"); Object.assign(coins, l || (old && Date.now() - old.t < 15000 ? old.v : Object.fromEntries(LK.map((c) => [c, { ticker: null, lab: 1 }])))); } // slow new-coin prices never hold up Oshi's calls
+  // she only saves her full status every few minutes when nothing changes, so her every-minute hello decides whether she's late
+  const kvL = labKV(env), link = kvL ? await Promise.race([cached("link", 10000, 60000, async () => +(await kvL.get("push:link")) || 0), new Promise((r) => setTimeout(r, 1000, 0))]).catch(() => 0) : 0;
   const arena = await Promise.race([arView(env, now), new Promise((r) => setTimeout(r, 2500, { err: 1 }))]).catch(() => ({ err: 1 })); // a slow arena never holds up the page
   const think = await Promise.race([thinking(env, coins), new Promise((r) => setTimeout(r, 1500, {}))]).catch(() => ({}));
   const hot = hotCalls(d.open, now), seenT = new Set(hot.map((o) => o.ticker + o.side)); d = { ...d, open: [...hot, ...d.open.filter((o) => !seenT.has(o.ticker + o.side))] };
-  return { build: BUILD, now, think, arena, engine: d.engine === "cloud" && now - d.beat < 420 ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
+  return { build: BUILD, now, think, arena, engine: d.engine === "cloud" && (now - d.beat < 480 || now - link < 300) ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
+}
+// just the Kalshi prices, small and quick, so phones can ask every second. Read from Kalshi directly, not through the bot.
+async function quick(env) {
+  const now = Date.now() / 1000, cl = Math.ceil((now + 0.001) / 900) * 900, q = {}, l = C.get("labc");
+  if (!l || Date.now() - l.t > 2500) await Promise.race([labCoins().then((v) => C.set("labc", { v, t: Date.now() })), new Promise((r) => setTimeout(r, 1200))]).catch(() => {});
+  await Promise.all(COINS.map(async (c) => { try { const b = C.get("q" + c)?.v, m = b && b.ticker && Math.abs(b.closeAt - cl) < 2 ? b : await cached("q" + c, 900, 6000, () => bot(env, "/api/q?coin=" + c)); if (!m.ticker || !(m.closeAt > now)) return;
+    const k = await cached("px" + c, 900, 4000, async () => ({ tk: m.ticker, ...(await book(m.ticker)) })), up = (x) => x == null ? null : Math.ceil(x); if (k.tk === m.ticker) q[c] = [m.ticker, m.closeAt, up(k.ya), up(k.na)]; } catch (e) {} }));
+  const z = C.get("labc"); if (z && Date.now() - z.t < 15000) for (const c of LK) { const x = z.v[c]; if (x && x.ticker && x.closeAt > now) q[c] = [x.ticker, x.closeAt, x.yes, x.no]; }
+  return { now: Date.now() / 1000, q };
 }
 __LAB__
 __ALERTS__
@@ -123,12 +134,13 @@ export default {
         if (u.pathname === "/api/lab") return json(await labView(env));
         if (!botOf(env)) return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
+        if (u.pathname === "/api/px") return json(await quick(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP|DOGE|NEAR|ZEC|BNB|HYPE|GOLD)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = /^KX(DOGE|NEAR|ZEC|BNB|HYPE|GOLD)/.test(t) ? await cached("res" + t, 5000, 1, async () => { const x = (await jget(`${KA}/markets/${t}`)).market?.result; return { result: x === "yes" || x === "no" ? x : null }; }) : await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
         if (u.pathname === "/api/struct") { const c = u.searchParams.get("coin"); return COINS.includes(c) || LK.includes(c) ? json(await structView(c)) : json({ error: "unknown coin" }, 400); }
         const x = await chartData(env, u); if (x) return json(x);
         return json({ error: "not found" }, 404);
       }
-      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss://advanced-trade-ws.coinbase.com; img-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
       if (u.pathname === "/sw.js") return new Response(SW, { headers: { ...SEC, "content-type": "text/javascript;charset=utf-8" } });
       if (u.pathname === "/app.webmanifest") { const k = u.searchParams.get("k") || ""; return new Response(JSON.stringify(manifest(k.length <= 64 ? k : "")), { headers: { ...SEC, "content-type": "application/manifest+json" } }); }
       if (ART[u.pathname]) return new Response(Uint8Array.from(atob(ART[u.pathname][1]), (c) => c.charCodeAt(0)), { headers: { ...SEC, "content-type": ART[u.pathname][0], "cache-control": "public, max-age=604800" } });
