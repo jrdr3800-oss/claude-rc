@@ -2,8 +2,11 @@
 // Follows the arena's own CALLS list: every version it calls proven or strong on that coin, any price, all 4 coins.
 // When several buy together, one of them is followed for the cash-out: the first in, then the two steady versions, then the best earner. Quick +4¢/+6¢ sellers go last.
 const AR_CORE = ["bestCv", "g3"], arCore = (v) => AR_CORE.includes(v.id), arQuick = (v) => /sells? (at )?\+[1-9](?!\d)/i.test(String(v.name || ""));
-const arenaOf = (env) => { const k = Object.keys(env).find((x) => x.trim().toUpperCase() === "ARENA" && env[x] && typeof env[x] === "object" && typeof env[x].fetch === "function"); return k ? env[k] : null; };
-const arGet = (env) => cached("ar", 2500, 20000, async () => { const r = await arenaOf(env).fetch("https://arena/api/follow", { headers: { accept: "application/json" }, ...lim(5000) }); if (!r.ok) throw new Error("arena " + r.status); const f = await r.json(); if (!Array.isArray(f.proven) || !Array.isArray(f.open)) throw new Error("not an arena"); return f; });
+const bindOf = (env, n) => { const k = Object.keys(env).find((x) => x.trim().toUpperCase() === n && env[x] && typeof env[x] === "object" && typeof env[x].fetch === "function"); return k ? env[k] : null; };
+const arenaOf = (env) => bindOf(env, "ARENA");
+// a second arena: Service binding ARENA2 -> btc (Oshi Arena 2). Its own card and its own alert switch. It only posts once a minute, so it's asked less often.
+const AR1 = { b: "ARENA", c: "ar", k: "ar", kind: "arena", n: "Arena", ms: 2500 }, AR2 = { b: "ARENA2", c: "ar2", k: "ar2", kind: "arena2", n: "Arena 2", ms: 9000 };
+const arGet = (env, A = AR1) => cached(A.c, A.ms, 20000, async () => { const r = await bindOf(env, A.b).fetch("https://arena/api/follow", { headers: { accept: "application/json" }, ...lim(5000) }); if (!r.ok) throw new Error("arena " + r.status); const f = await r.json(); if (!Array.isArray(f.proven) || !Array.isArray(f.open)) throw new Error("not an arena"); return f; });
 const arRank = (a, b) => arQuick(a.v) - arQuick(b.v) || arCore(b.v) - arCore(a.v) || (+b.v.tot || 0) - (+a.v.tot || 0);
 function arMoves(f, now) {   // one entry per coin, round and side
   const W = new Map(f.proven.filter((v) => v && COINS.includes(v.coin)).map((v) => [v.coin + "|" + v.id, v])), G = new Map(), calls = Array.isArray(f.calls) ? f.calls : [];
@@ -21,16 +24,17 @@ function arBuys(f, now) {
     sides.set(x.tk, (sides.get(x.tk) || new Set()).add(x.side)); const k = x.tk + "_" + x.side; G.set(k, (G.get(k) || []).concat({ v, x, t: +x.t })); }
   return [...G].map(([k, g]) => { const p = g.sort((a, b) => a.t - b.t || arRank(a, b))[0]; return now - p.t > 90 ? null : { k, coin: p.x.coin, side: p.x.side, ticker: p.x.tk, ask: +p.x.ask, closeAt: +p.x.close, id: p.v.id, n: g.length, split: sides.get(p.x.tk).size > 1 ? 1 : 0 }; }).filter(Boolean);
 }
-async function arView(env, now) {
-  if (!arenaOf(env)) return null; const f = await arGet(env), W = new Set(f.proven.filter((v) => v && COINS.includes(v.coin)).map((v) => v.id));
+async function arView(env, now, A = AR1) {
+  if (!bindOf(env, A.b)) return null; const f = await arGet(env, A), W = new Set(f.proven.filter((v) => v && COINS.includes(v.coin)).map((v) => v.id));
   return { late: !(now - +f.beat < 300), live: f.real ? 1 : 0, n: W.size, moves: arMoves(f, now).slice(0, 12), past: (Array.isArray(f.calls) ? f.calls : []).filter((c) => c && c.pnl != null && c.st !== "open" && COINS.includes(c.coin)).slice(0, 8).map((c) => ({ coin: c.coin, side: c.side, ask: +c.ask, st: String(c.st), pnl: +c.pnl, n: +c.n })) };
 }
-async function arAlerts(env, kv, subs, now) {
-  if (!arenaOf(env) || !subs.some((s) => s.kinds.includes("arena"))) return 0; const f = await arGet(env); if (!(now - +f.beat < 300)) return 0; let n = 0;
-  for (const p of arBuys(f, now)) { const tag = "ar_" + p.k; if (SENT.has(tag) || p.closeAt - now < 45) continue; const q = await cached("q" + p.coin, 900, 3000, () => bot(env, "/api/q?coin=" + p.coin)).catch(() => null), a = q && q.ticker === p.ticker ? (p.side === "UP" ? q.yes : q.no) : null, say = `${p.split ? "Winners are split. " : ""}${p.n} bought around`, bad = a != null && (a > p.ask + 2 || a <= p.ask - 8);
-    if (!(await kv.get("push:ar:" + p.k))) await kv.put("push:ar:" + p.k, JSON.stringify(p), { expirationTtl: 1800 });
-    n += await pushOut(kv, subs, { kind: "arena", tag, ttl: p.closeAt - now, msg: { title: `${bad ? "SKIP · " : ""}🏟 ${p.coin} ${p.side} · Arena ${f.real ? "winners" : "practice"}`, body: a == null ? `${say} ${p.ask}¢. Skip it above ${p.ask + 2}¢.` : bad ? `Bought at ${p.ask}¢, now ${a}¢. ${a > p.ask ? "Too late, skip it." : "It's moving against them."}` : `${say} ${p.ask}¢, now ${a}¢. Skip it above ${p.ask + 2}¢.`, tag, cl: p.closeAt, coin: p.coin, go: "live" } }); }
-  for (const s of Array.isArray(f.sold) ? f.sold : []) { if (!s || !(now - +s.e < 240)) continue; const k = s.tk + "_" + s.side; if (SENT.has("arx_" + k)) continue; let p = null; try { p = JSON.parse(await kv.get("push:ar:" + k)); } catch (e) {} if (!p || p.id !== s.id || !(p.closeAt > now)) continue;
-    n += await pushOut(kv, subs, { kind: "arena", tag: "arx_" + k, ttl: p.closeAt - now, msg: { title: `🏟 ${p.coin} ${p.side}: the arena cashed out`, body: `The winner behind this call just sold. It bought at ${p.ask}¢.`, tag: "arx_" + k, cl: p.closeAt, coin: p.coin, go: "live" } }); }
+const arOn = (env, subs, A) => !!bindOf(env, A.b) && subs.some((s) => s.kinds.includes(A.kind));
+async function arAlerts(env, kv, subs, now, A = AR1) {
+  if (!arOn(env, subs, A)) return 0; const f = await arGet(env, A), KP = "push:" + A.k + ":"; if (!(now - +f.beat < 300)) return 0; let n = 0;
+  for (const p of arBuys(f, now)) { const tag = A.k + "_" + p.k; if (SENT.has(tag) || p.closeAt - now < 45) continue; const q = await cached("q" + p.coin, 900, 3000, () => bot(env, "/api/q?coin=" + p.coin)).catch(() => null), a = q && q.ticker === p.ticker ? (p.side === "UP" ? q.yes : q.no) : null, say = `${p.split ? "Winners are split. " : ""}${p.n} bought around`, bad = a != null && (a > p.ask + 2 || a <= p.ask - 8);
+    if (!(await kv.get(KP + p.k))) await kv.put(KP + p.k, JSON.stringify(p), { expirationTtl: 1800 });
+    n += await pushOut(kv, subs, { kind: A.kind, tag, ttl: p.closeAt - now, msg: { title: `${bad ? "SKIP · " : ""}🏟 ${p.coin} ${p.side} · ${A.n} ${f.real ? "winners" : "practice"}`, body: a == null ? `${say} ${p.ask}¢. Skip it above ${p.ask + 2}¢.` : bad ? `Bought at ${p.ask}¢, now ${a}¢. ${a > p.ask ? "Too late, skip it." : "It's moving against them."}` : `${say} ${p.ask}¢, now ${a}¢. Skip it above ${p.ask + 2}¢.`, tag, cl: p.closeAt, coin: p.coin, go: "live" } }); }
+  for (const s of Array.isArray(f.sold) ? f.sold : []) { if (!s || !(now - +s.e < 240)) continue; const k = s.tk + "_" + s.side; const tg = A.k + "x_" + k; if (SENT.has(tg)) continue; let p = null; try { p = JSON.parse(await kv.get(KP + k)); } catch (e) {} if (!p || p.id !== s.id || !(p.closeAt > now)) continue;
+    n += await pushOut(kv, subs, { kind: A.kind, tag: tg, ttl: p.closeAt - now, msg: { title: `🏟 ${p.coin} ${p.side}: ${A === AR1 ? "the arena" : A.n} cashed out`, body: `The winner behind this call just sold. It bought at ${p.ask}¢.`, tag: tg, cl: p.closeAt, coin: p.coin, go: "live" } }); }
   return n;
 }
