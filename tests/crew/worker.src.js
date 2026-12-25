@@ -126,7 +126,7 @@ async function quick(env) {
 __LAB__
 __ALERTS__
 export default {
-  async scheduled(ev, env, ctx) { ctx.waitUntil(alertRun(env).catch((e) => console.log("alert error", String(e)))); ctx.waitUntil(labRun(env).then((s) => labAlerts(env, s)).catch((e) => console.log("lab error", String(e)))); },
+  async scheduled(ev, env, ctx) { ctx.waitUntil(alertRun(env).catch((e) => console.log("alert error", String(e)))); ctx.waitUntil(modeRun(env).catch((e) => console.log("modes error", String(e)))); ctx.waitUntil(labRun(env).then((s) => labAlerts(env, s)).catch((e) => console.log("lab error", String(e)))); },
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
     try {
@@ -142,6 +142,7 @@ export default {
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/px") return json(await quick(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP|DOGE|NEAR|ZEC|BNB|HYPE|GOLD)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = /^KX(DOGE|NEAR|ZEC|BNB|HYPE|GOLD)/.test(t) ? await cached("res" + t, 5000, 1, async () => { const x = (await jget(`${KA}/markets/${t}`)).market?.result; return { result: x === "yes" || x === "no" ? x : null }; }) : await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
+        if (u.pathname === "/api/modes") return json(await modeView(env));
         if (u.pathname === "/api/term") { const c = u.searchParams.get("coin"); return COINS.includes(c) ? json(await termView(c)) : json({ error: "unknown coin" }, 400); }
         if (u.pathname === "/api/struct") { const c = u.searchParams.get("coin"); return COINS.includes(c) || LK.includes(c) ? json(await structView(c)) : json({ error: "unknown coin" }, 400); }
         const x = await chartData(env, u); if (x) return json(x);
