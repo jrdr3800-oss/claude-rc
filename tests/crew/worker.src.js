@@ -1,4 +1,4 @@
-// OSHI CREW 2.0 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 2.0.1 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
@@ -6,7 +6,7 @@
 //             Service binding named ARENA -> your Oshi Arena Worker (nova), for the arena winners
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "2.0"; // 2.0: new look, Terminal tab, market mood, Oshi's voice, A1/A2 on arena alerts. Same calls, same brain. 1.12: Arena 2 as well (service binding ARENA2 -> btc), with its own card and alert switch. 1.11: tells you when a whale makes it a good moment to cash out. 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "2.0.1"; // 2.0.1: small fixes: clean hourly prices, no missed hourly markets, Adapt always knows the target. 2.0: new look, Terminal tab, market mood, Oshi's voice, A1/A2 on arena alerts. Same calls, same brain. 1.12: Arena 2 as well (service binding ARENA2 -> btc), with its own card and alert switch. 1.11: tells you when a whale makes it a good moment to cash out. 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -44,13 +44,14 @@ const lim = (ms) => ({ signal: AbortSignal.timeout(ms) });
 async function bot(env, path) { const r = await botOf(env).fetch("https://bot" + path, { headers: { accept: "application/json" }, ...lim(8000) }); if (!r.ok) throw new Error("bot " + r.status); return r.json(); }
 const grp = (a) => ({ n: a.length, pnl: Math.round(a.reduce((x, t) => x + (+t.pnl || 0), 0) * 100) / 100 });
 // only these fields ever leave: nothing about real money, settings or account
+const DAY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York" });
 function shape(d) {
   const T = (d.trades || []).filter((t) => t && t.pnl != null && !t.test), L = T.filter((t) => t.bk != null && Math.abs(t.bk - t.ask) < 1), coin = {};
   for (const c of COINS) coin[c] = grp(L.filter((t) => t.coin === c));
   return { beat: d.beat || 0, engine: d.engine, last: d.last || {},
     open: (d.open || []).filter((o) => o && !o.test).map((o) => ({ coin: o.coin, side: o.side, ask: o.ask, p: o.p, tier: o.tier, ticker: o.ticker, closeAt: o.closeAt, ts: o.ts, cashed: o.sell ? o.sell.bid : null })),
     trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, tier: t.tier, ts: t.ts, ticker: t.ticker, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
-    today: (() => { const D = (x) => new Date(x * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York" }), n = D(Date.now() / 1000), t = T.slice(-150).filter((x) => D(x.closeAt) === n); return { ult: grp(t.filter((x) => x.tier === "plus")), cls: grp(t.filter((x) => x.tier !== "plus")) }; })(),
+    today: (() => { const D = (x) => DAY.format(x * 1000), n = D(Date.now() / 1000), t = T.slice(-150).filter((x) => Date.now() / 1000 - x.closeAt < 90000 && D(x.closeAt) === n); return { ult: grp(t.filter((x) => x.tier === "plus")), cls: grp(t.filter((x) => x.tier !== "plus")) }; })(),
     stats: { live: grp(L), ultimate: grp(L.filter((t) => t.tier === "plus")), classic: grp(L.filter((t) => t.tier !== "plus")), coin, could: grp(T.filter((t) => t.hf && t.hf.f === 1)), gone: grp(T.filter((t) => t.hf && t.hf.f === 0)) } };
 }
 // ---- the chart tab runs Oshi's own page (her real chart code), with everything except the coins and the chart hidden ----
