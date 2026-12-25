@@ -1,7 +1,7 @@
 // Contract tests for Oshi 6.1's API v1: node t610.mjs <worker.js> [db.json]
 // Uses a KV mock (seeded from a /api/db snapshot if given) and the real Kalshi + Coinbase public APIs.
 import fs from "fs";
-const BUILDX = (process.argv[2].match(/6\.1\.\d/) || ["6.1.0"])[0].replace(/^6\.1$/, "6.1.0");
+const BUILDX = (process.argv[2].match(/6\.\d(\.\d)?/) || ["6.1.0"])[0].replace(/^6\.(\d)$/, "6.$1.0");
 const s = fs.readFileSync(process.argv[2], "utf8");
 const TMP = new URL("./_t610_mod.mjs", import.meta.url); fs.writeFileSync(TMP, s);
 const W = (await import(TMP.href)).default; fs.unlinkSync(TMP);

@@ -44,7 +44,7 @@ async function buyWith(resp, coin = "ETH", pendQ = []) {
   T.set("liveReq", async (e, m, p) => p.indexOf("/portfolio/events/orders") === 0 ? resp : { ok: true, j: { balance: 100000 } });
   T.set("RUN_ID", "run-" + Math.random()); T.get("CLAIMED").clear();
   const now = Date.now();
-  const R = await T.rLoad(env); Object.assign(R, { armed: true, tiers: "mirror", per: 1, day: 50, max: 50, pendQ, pos: [], L: [] });
+  const R = await T.rLoad(env); Object.assign(R, { armed: true, tiers: "mirror", per: 1, day: 50, max: 50, guards: { hourGuard: true, proof: false }, pendQ, pos: [], L: [] });
   const o = { coin, side: "UP", ticker: "KX" + coin + "15M-26DEC211415-15", ask: 55, maxp: 55, p: 0.75, edge: 0.15, n: 8, left: 300, closeAt: now / 1000 + 300, tier: "classic", snipe: 0 };
   const rr = await T.rBuy(env, R, o, now); if (process.env.DBG) console.log("    rr=", JSON.stringify(rr), "note=", JSON.stringify(R.note)); return { rr, R };
 }
