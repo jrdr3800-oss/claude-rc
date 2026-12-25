@@ -1,0 +1,31 @@
+// ---- SHAPES: chart shapes forming right now, on finished candles only. A shape describes the chart. Its score is how complete it is, not the odds
+const SH_W = 60;
+function shapesOf(k0, g) {
+  const n0 = k0.length; if (n0 < SH_W) return []; const w = k0.slice(-SH_W), L = SH_W - 1, u = w.reduce((a, x) => a + x.h - x.l, 0) / SH_W, out = []; if (!(u > 0)) return [];
+  for (const d of [1, -1]) { // d = 1 reads the chart as it is (UP shapes); d = -1 reads it upside down, so every rule is written once
+    const k = d > 0 ? w : w.map((x) => ({ t: x.t, o: -x.o, h: -x.l, l: -x.h, c: -x.c })), C = k[L].c, B = k[L - 1].c, hi = [], lo = [];
+    for (let i = 2; i < L - 1; i++) { const v = (f) => [-2, -1, 1, 2].every((j) => f(i, i + j)); if (v((a, b) => k[a].h >= k[b].h) && !(hi.length && i - hi[hi.length - 1] < 3)) hi.push(i); if (v((a, b) => k[a].l <= k[b].l) && !(lo.length && i - lo[lo.length - 1] < 3)) lo.push(i); }
+    const P = (p) => d * p, at = (a, b, i) => a[1] + (b[1] - a[1]) * (i - a[0]) / (b[0] - a[0]), seg = (a, b, nm) => [k[a[0]].t, P(a[1]), k[b[0]].t, P(b[1]), nm];
+    // top = the price that finishes the shape on its last candle; pt = how much of the shape is there (0 to 1)
+    const push = (id, top, pt, lines, was) => { if (B > (was ?? top)) return; const formed = C > top, gap = (top - C) / u; if (!formed && gap > 4) return; out.push({ id, d, g, sc: formed ? 100 : Math.max(40, Math.min(95, Math.round(40 + 35 * pt + 20 * Math.max(0, 1 - gap / 4)))), f: formed ? 1 : 0, w: P(top), t: k[L].t, L: lines }); };
+    // flag: a sharp run, then a small box that keeps most of it
+    { let best = null; for (let e = L - 14; e <= L - 4; e++) for (let s = Math.max(0, e - 8); s <= e - 2; s++) { const H = k[e].h - k[s].l; if (H < 4.5 * u || (best && H <= best.H)) continue; const box = k.slice(e + 1, L), t = Math.max(k[e].h, ...box.map((x) => x.h)), b = Math.min(...box.map((x) => x.l)); if (box.some((x) => x.c > k[e].h) || t - k[e].h > 0.25 * H || t - b > 0.5 * H || k[e].h !== Math.max(...k.slice(s, e + 1).map((x) => x.h)) || k[s].l !== Math.min(...k.slice(s, e + 1).map((x) => x.l))) continue; best = { H, s, e, t, b }; }
+      if (best) { const { s, e, t, b } = best; push("flag", t, Math.min(1, (L - e) / 8), [seg([s, k[s].l], [e, k[e].h], "Pole"), seg([e, t], [L, t], d > 0 ? "Flag top" : "Flag bottom"), seg([e, b], [L, b], d > 0 ? "Flag bottom" : "Flag top")]); } }
+    // double bottom: two lows at the same price with a real bounce between them
+    if (lo.length > 1) { const [a, b] = lo.slice(-2), A = k[a].l, Z = k[b].l; if (b - a >= 5 && Math.abs(A - Z) <= 0.7 * u) { let m = a; for (let i = a; i <= b; i++) if (k[i].h > k[m].h) m = i; const N = k[m].h, base = Math.min(A, Z); if (N - Math.max(A, Z) >= 2.5 * u && Math.min(...k.slice(b, L + 1).map((x) => x.l)) >= base && Math.max(...k.slice(b, L).map((x) => x.c)) <= N) push("double", N, 1, [seg([a, base], [b, base], d > 0 ? "Bottoms" : "Tops"), seg([m, N], [L, N], "Break line")]); } }
+    // triangle: a flat side tapped twice or more, with the other side closing in on it
+    { const H = hi.slice(-3), W = lo.slice(-3); if (H.length > 1 && W.length > 1) { const tp = Math.max(...H.map((i) => k[i].h)), sp = tp - Math.min(...H.map((i) => k[i].h)), up = W.every((i, j) => !j || k[i].l > k[W[j - 1]].l + 0.25 * u), a = W[0], b = W[W.length - 1]; if (sp <= 0.8 * u && up && k[b].l - k[a].l >= 1.2 * u && tp - k[b].l >= 0.8 * u && Math.max(...k.slice(H[0], L).map((x) => x.c)) <= tp) push("triangle", tp, Math.min(1, (H.length + W.length) / 6), [seg([H[0], tp], [L, tp], d > 0 ? "Ceiling" : "Floor"), seg([a, k[a].l], [L, at([a, k[a].l], [b, k[b].l], L)], d > 0 ? "Rising lows" : "Falling highs")]); } }
+    // falling wedge: both sides point down and squeeze together
+    { const H = hi.slice(-3), W = lo.slice(-3); if (H.length > 1 && W.length > 1) { const h1 = [H[0], k[H[0]].h], h2 = [H[H.length - 1], k[H[H.length - 1]].h], l1 = [W[0], k[W[0]].l], l2 = [W[W.length - 1], k[W[W.length - 1]].l], sh = (h2[1] - h1[1]) / (h2[0] - h1[0]), sl = (l2[1] - l1[1]) / (l2[0] - l1[0]), w0 = at(h1, h2, Math.min(H[0], W[0])) - at(l1, l2, Math.min(H[0], W[0])), w1 = at(h1, h2, L) - at(l1, l2, L); if (h2[0] - h1[0] >= 8 && l2[0] - l1[0] >= 8 && sh < 0 && sl < 0 && sh < sl && h1[1] - h2[1] >= 1.5 * u && w1 > 0.4 * u && w1 < 0.7 * w0 && H.every((i) => Math.abs(k[i].h - at(h1, h2, i)) <= 0.8 * u) && W.every((i) => Math.abs(k[i].l - at(l1, l2, i)) <= 0.8 * u) && C > at(l1, l2, L)) push("wedge", at(h1, h2, L), Math.min(1, (H.length + W.length) / 6), [seg(h1, [L, at(h1, h2, L)], d > 0 ? "Top line" : "Bottom line"), seg(l1, [L, at(l1, l2, L)], d > 0 ? "Bottom line" : "Top line")], at(h1, h2, L - 1)); } }
+    // taps: the same price turned it around three times or more, and it's back there now. Finished when a candle bounces off it
+    { const b = lo.length && lo[lo.length - 1], T = lo.filter((i) => Math.abs(k[i].l - k[b].l) <= 0.5 * u); if (T.length >= 3) { const lv = T.reduce((a, i) => a + k[i].l, 0) / T.length, near = (C - lv) / u, after = k.slice(b, L + 1); if (Math.min(...after.map((x) => x.c)) >= lv - 0.3 * u && near >= -0.3 && near <= 2.5) { const touch = k[L].l <= lv + 0.5 * u || k[L - 1].l <= lv + 0.5 * u, formed = touch && C > k[L].o && C > k[L - 1].h; out.push({ id: "taps", d, g, sc: formed ? 100 : Math.max(40, Math.min(95, Math.round(45 + 10 * Math.min(3, T.length - 2) + 20 * Math.max(0, 1 - Math.max(0, near) / 2.5)))), f: formed ? 1 : 0, w: P(lv), t: k[L].t, L: [seg([T[0], lv], [L, lv], (d > 0 ? "Floor" : "Ceiling") + " ×" + T.length)] }); } } }
+  }
+  return out.sort((a, b) => b.sc - a.sc);
+}
+const SH_PAST = __SHAPES__; // past test: [times it finished, times price was further that way 15 minutes later]
+async function shapeView() {
+  const now = Date.now() / 1000, coins = {};
+  await Promise.all(COINS.map(async (c) => { const R = (await Promise.all([[60, 8000], [300, 20000], [900, 30000]].map(([g, ms]) => tk1(c, g, ms).then((k) => { const z = k.filter((x) => x.t + g <= now); return z.length && now - z[z.length - 1].t < g * 2 + 120 ? shapesOf(z, g) : []; }).catch(() => null))));
+    coins[c] = R.every((x) => !x) ? null : R.flatMap((x) => x || []).sort((a, b) => a.f - b.f || b.sc - a.sc || a.g - b.g).slice(0, 4); }));
+  return { t: now, coins, past: SH_PAST };
+}
