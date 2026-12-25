@@ -1,4 +1,4 @@
-// OSHI CREW 1.12 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 2.0 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
@@ -6,7 +6,7 @@
 //             Service binding named ARENA -> your Oshi Arena Worker (nova), for the arena winners
 //   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
 // To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "1.12"; // 1.12: Arena 2 as well (service binding ARENA2 -> btc), with its own card and alert switch. 1.11: tells you when a whale makes it a good moment to cash out. 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+const BUILD = "2.0"; // 2.0: new look, Terminal tab, market mood, Oshi's voice, A1/A2 on arena alerts. Same calls, same brain. 1.12: Arena 2 as well (service binding ARENA2 -> btc), with its own card and alert switch. 1.11: tells you when a whale makes it a good moment to cash out. 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
@@ -50,6 +50,7 @@ function shape(d) {
   return { beat: d.beat || 0, engine: d.engine, last: d.last || {},
     open: (d.open || []).filter((o) => o && !o.test).map((o) => ({ coin: o.coin, side: o.side, ask: o.ask, p: o.p, tier: o.tier, ticker: o.ticker, closeAt: o.closeAt, ts: o.ts, cashed: o.sell ? o.sell.bid : null })),
     trades: T.slice(-25).reverse().map((t) => ({ coin: t.coin, side: t.side, ask: t.ask, tier: t.tier, ts: t.ts, ticker: t.ticker, closeAt: t.closeAt, won: !!t.won, sold: t.sold ? 1 : 0, pnl: Math.round(t.pnl * 100) / 100 })),
+    today: (() => { const D = (x) => new Date(x * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York" }), n = D(Date.now() / 1000), t = T.slice(-150).filter((x) => D(x.closeAt) === n); return { ult: grp(t.filter((x) => x.tier === "plus")), cls: grp(t.filter((x) => x.tier !== "plus")) }; })(),
     stats: { live: grp(L), ultimate: grp(L.filter((t) => t.tier === "plus")), classic: grp(L.filter((t) => t.tier !== "plus")), coin, could: grp(T.filter((t) => t.hf && t.hf.f === 1)), gone: grp(T.filter((t) => t.hf && t.hf.f === 0)) } };
 }
 // ---- the chart tab runs Oshi's own page (her real chart code), with everything except the coins and the chart hidden ----
@@ -71,18 +72,18 @@ window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),loca
 try{const Z=new Promise(()=>{});Object.defineProperty(navigator,"serviceWorker",{value:{register:()=>Z,ready:Z,controller:null,addEventListener(){},getRegistration:()=>Promise.resolve(undefined),getRegistrations:()=>Promise.resolve([])}})}catch(e){}
 try{speechSynthesis.speak=()=>{}}catch(e){}window.alert=()=>{};window.confirm=()=>false;window.prompt=()=>null;window.open=()=>null;
 // chart look: plain TradingView-style candles. __glow tells her page to skip its glowing copy of the chart, so there is also less to draw
-const UP="#089981",DN="#f23645",paint=o=>{o={...(o||{})};for(const k of ["upColor","borderUpColor","wickUpColor"])o[k]=UP;for(const k of ["downColor","borderDownColor","wickDownColor"])o[k]=DN;return o},vol=b=>b&&b.color?{...b,color:/^rgba\\(169/.test(b.color)?"rgba(8,153,129,.5)":"rgba(242,54,69,.5)"}:b;
-const GRID={vertLines:{color:"rgba(255,255,255,.055)"},horzLines:{color:"rgba(255,255,255,.055)"}},LOOK={grid:GRID,layout:{background:{type:"solid",color:"transparent"},textColor:"#d1d4dc",fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,sans-serif"},rightPriceScale:{borderColor:"#2a2e39"},timeScale:{borderColor:"#2a2e39"},crosshair:{vertLine:{color:"#9598a1",labelBackgroundColor:"#363a45"},horzLine:{color:"#9598a1",labelBackgroundColor:"#363a45"}}};
+const UP="#2FF0A0",DN="#FF4D7D",paint=o=>{o={...(o||{})};for(const k of ["upColor","borderUpColor","wickUpColor"])o[k]=UP;for(const k of ["downColor","borderDownColor","wickDownColor"])o[k]=DN;return o},vol=b=>b&&b.color?{...b,color:/^rgba\\(169/.test(b.color)?"rgba(47,240,160,.38)":"rgba(255,77,125,.38)"}:b;
+const GRID={vertLines:{color:"rgba(255,255,255,.055)"},horzLines:{color:"rgba(255,255,255,.055)"}},LOOK={grid:GRID,layout:{background:{type:"solid",color:"transparent"},textColor:"#d1d4dc",fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,sans-serif"},rightPriceScale:{borderColor:"#14303A"},timeScale:{borderColor:"#14303A"},crosshair:{vertLine:{color:"#9598a1",labelBackgroundColor:"#363a45"},horzLine:{color:"#9598a1",labelBackgroundColor:"#363a45"}}};
 const dress=c=>{const ap=c.applyOptions.bind(c),ac=c.addCandlestickSeries.bind(c),ah=c.addHistogramSeries.bind(c);ap(LOOK);
 c.applyOptions=o=>{o={...(o||{})};if(o.grid)o.grid=GRID;if(o.layout)o.layout={...o.layout,...LOOK.layout};return ap(o)};
 c.addCandlestickSeries=o=>{const s=ac(paint(o)),so=s.applyOptions.bind(s);s.applyOptions=x=>so(paint(x));return s};
 c.addHistogramSeries=o=>{const s=ah(o),sd=s.setData.bind(s),up=s.update.bind(s);s.setData=d=>sd(d.map(vol));s.update=b=>up(vol(b));return s};return c};
 let LC;try{Object.defineProperty(window,"LightweightCharts",{configurable:true,get:()=>LC,set:v=>{LC=v&&v.createChart&&!v.__glow?Object.assign({},v,{__glow:1,createChart:(e,o)=>{const c=v.createChart(e,o);try{dress(c)}catch(x){}return c}}):v}})}catch(e){}})();`;
-const CHART_CSS = `html,body{background:#0A0C0B!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
+const CHART_CSS = `html,body{background:#03080D!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
 body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{display:none!important}#trade{display:block!important;padding:0!important;margin:0!important;max-width:none!important}
 #rail{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:6px!important;overflow:visible!important}#rail .tile{padding:8px 4px!important;min-width:0!important}#rail .tile .t-h b{font-size:13px!important}#rail .tile .t-h i{display:none!important}#rail .tile .t-p{font-size:11px!important;letter-spacing:-.2px!important;white-space:nowrap}#rail .tile .t-d{font-size:10px!important;white-space:nowrap;overflow:hidden}
 #hero,#hero .cw,#heroChart{box-shadow:none!important}#hero *{text-shadow:none!important}
-#heroChart{border:1px solid #2a2e39!important;border-radius:12px!important;background:#050706!important}
+#heroChart{border:1px solid #14303A!important;border-radius:12px!important;background:#03080D!important}
 #heroChart .cw{border:0!important;background:linear-gradient(rgba(4,6,5,.50),rgba(4,6,5,.42)),#050706 url(/fire.webp) center bottom/100% 100% no-repeat!important}`;
 // teaches her page the new coins. All or nothing: if her page ever changes, the chart keeps her own 4 coins
 const MORE = [['COINS=["BTC","ETH","SOL","XRP"],DEC={BTC:2,ETH:2,SOL:2,XRP:4}', 'COINS=["BTC","ETH","SOL","XRP","DOGE","NEAR","ZEC","BNB","HYPE","GOLD"],DEC={BTC:2,ETH:2,SOL:2,XRP:4,DOGE:5,NEAR:4,ZEC:2,BNB:2,HYPE:3,GOLD:2}'],
@@ -92,7 +93,9 @@ const MORE = [['COINS=["BTC","ETH","SOL","XRP"],DEC={BTC:2,ETH:2,SOL:2,XRP:4}', 
   ['COINS.map(c=>c+"-USD")', 'COINS.map(c=>(c==="GOLD"?"PAXG":c)+"-USD")'], ['onTick(String(t.product_id||"").split("-")[0]', 'onTick(String(t.product_id||"").split("-")[0].replace("PAXG","GOLD")']];
 const moreCoins = (h) => { for (const [a] of MORE) if (h.split(a).length !== 2 && !(a.startsWith("<button>") && h.includes('id="coins"'))) return h; const at = h.indexOf('id="coins"'); if (at < 0) return h;
   for (const [a, b] of MORE) { const i = a.startsWith("<button>") ? h.indexOf(a, h.indexOf('id="coins"')) : h.indexOf(a); if (i < 0) return h; } let o = h; for (const [a, b] of MORE) { const i = a.startsWith("<button>") ? o.indexOf(a, o.indexOf('id="coins"')) : o.indexOf(a); o = o.slice(0, i) + b + o.slice(i + a.length); } return o; };
-const chartPage = (html) => { html = moreCoins(html); const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
+// new look: her page's lime becomes the app's green, and its accents turn cyan
+const recolor = (h) => h.replace(/#(a9f036|acf03e|abf03c|aaf03a|aff146|a7f033|9fee21|9cee19|93e411|a0ee22|baf35e)/gi, "#2FF0A0").replace(/rgba\((1[67]\d),2[34]\d,\d\d,/g, "rgba(47,240,160,").replace(/#8ad510/gi, "#5CE1F5");
+const chartPage = (html) => { html = recolor(moreCoins(html)); const i = html.search(/<head[^>]*>/i); if (i < 0 || !html.includes('id="hero"') && !html.includes("card hero")) throw new Error("chart page changed"); const j = html.indexOf(">", i) + 1;
   return html.slice(0, j) + "<script>" + CHART_JS + "</script>" + html.slice(j).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => "<style>" + CHART_CSS + "</style></body>"); };
 async function live(env) {
   const labP = Promise.race([labCoins().then((v) => { C.set("labc", { v, t: Date.now() }); return v; }), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null), res0 = await Promise.all([cached("db", 5000, 60000, async () => shape(await bot(env, "/api/db"))),
@@ -106,9 +109,10 @@ async function live(env) {
   const kvL = labKV(env), link = kvL ? await Promise.race([cached("link", 10000, 60000, async () => +(await kvL.get("push:link")) || 0), new Promise((r) => setTimeout(r, 1000, 0))]).catch(() => 0) : 0;
   const [arena, arena2] = await Promise.all([AR1, AR2].map((A) => Promise.race([arView(env, now, A), new Promise((r) => setTimeout(r, 2500, { err: 1 }))]).catch(() => ({ err: 1 })))); // a slow arena never holds up the page
   const whales = await Promise.race([whView(env), new Promise((r) => setTimeout(r, 2000, null))]).catch(() => null);
+  const mood = await Promise.race([cached("mood", 20000, 120000, moods), new Promise((r) => setTimeout(r, 1200, {}))]).catch(() => ({})); // info only
   const think = await Promise.race([thinking(env, coins), new Promise((r) => setTimeout(r, 1500, {}))]).catch(() => ({}));
   const hot = hotCalls(d.open, now), seenT = new Set(hot.map((o) => o.ticker + o.side)); d = { ...d, open: [...hot, ...d.open.filter((o) => !seenT.has(o.ticker + o.side))] };
-  return { build: BUILD, now, think, arena, arena2, whales, engine: d.engine === "cloud" && (now - d.beat < 480 || now - link < 300) ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
+  return { build: BUILD, now, think, mood, today: d.today, arena, arena2, whales, engine: d.engine === "cloud" && (now - d.beat < 480 || now - link < 300) ? "running" : "late", coins, open: d.open, trades: d.trades, stats: d.stats };
 }
 // just the Kalshi prices, small and quick, so phones can ask every second. Read from Kalshi directly, not through the bot.
 async function quick(env) {
@@ -138,6 +142,7 @@ export default {
         if (u.pathname === "/api/live") return json(await live(env));
         if (u.pathname === "/api/px") return json(await quick(env));
         if (u.pathname === "/api/result") { const t = u.searchParams.get("ticker") || ""; if (!/^KX(BTC|ETH|SOL|XRP|DOGE|NEAR|ZEC|BNB|HYPE|GOLD)15M-[A-Z0-9-]{5,30}$/.test(t)) return json({ error: "bad ticker" }, 400); const r = /^KX(DOGE|NEAR|ZEC|BNB|HYPE|GOLD)/.test(t) ? await cached("res" + t, 5000, 1, async () => { const x = (await jget(`${KA}/markets/${t}`)).market?.result; return { result: x === "yes" || x === "no" ? x : null }; }) : await bot(env, "/api/result?ticker=" + t); return json({ result: r.result || null }); }
+        if (u.pathname === "/api/term") { const c = u.searchParams.get("coin"); return COINS.includes(c) ? json(await termView(c)) : json({ error: "unknown coin" }, 400); }
         if (u.pathname === "/api/struct") { const c = u.searchParams.get("coin"); return COINS.includes(c) || LK.includes(c) ? json(await structView(c)) : json({ error: "unknown coin" }, 400); }
         const x = await chartData(env, u); if (x) return json(x);
         return json({ error: "not found" }, 404);
