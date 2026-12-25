@@ -1,0 +1,8 @@
+// node t616.mjs <worker.js> [db.json]   the note under a call gives the true reason
+import fs from "fs";let s=fs.readFileSync(process.argv[2],"utf8");const L=s.split("\n").find(x=>x.includes("o.rw = rr ?"));
+const T=new URL("./_t616.mjs",import.meta.url);fs.writeFileSync(T,s+`\nexport const note=(rr,o,RCUR,a0=50)=>{${L}\nreturn o.rw};export const hrs=x=>{BADHRS=x};export const bad=computeBadHrs;export {etHour,rBuy};`);const M=await import(T.href);fs.unlinkSync(T);
+let f=0,p=0;const ok=(c,m)=>{c?p++:f++;console.log((c?"  ok  ":"  FAIL ")+m)},h=M.etHour(Date.now()),N="not a pick for your real-money setting",P=x=>/^paused this hour/.test(x),R=t=>({tiers:t,guards:{hourGuard:true}}),u={tier:"plus"},c={tier:"classic"};
+M.hrs(new Set([h]));ok(P(M.note(null,u,R("plus"))),"bad hour, Ultimate call: "+M.note(null,u,R("plus")));ok(M.note(null,c,R("plus"))===N,"a Classic call on the Ultimate setting still says not a pick");ok(M.note(null,u,R("classic"))===N&&M.note(null,u,R("manual"))===N&&M.note(null,u,R("mirror"))===N,"Classic, manual and copy-paper settings are right");
+M.hrs(new Set([(h+1)%24]));ok(M.note(null,u,R("plus"))===N,"a normal hour doesn't say paused");ok(M.note({missed:true,ran:60,top:46},u,R("plus"))==="price ran to 60¢ (limit 46¢)"&&M.note({bought:{}},u,R("plus"))===null&&M.note({skipped:"x"},u,R("plus"))==="x","other notes are unchanged");
+if(process.argv[3]){const b=M.bad(JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("      her losing hours right now (ET):",[...b].sort((a,b)=>a-b).join(", "))}
+console.log(f?"FAILED "+f:"ALL PASS "+p);process.exit(f?1:0);
