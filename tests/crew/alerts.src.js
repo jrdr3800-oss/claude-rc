@@ -111,7 +111,7 @@ if(d.cl){const s=Math.floor(d.cl-Date.now()/1000);if(s>0)b+=" "+Math.floor(s/60)
 const keep=d.o?caches.open("crew").then(c=>c.put("/_call_"+d.tag,new Response(JSON.stringify(d.o)))).then(()=>self.clients.matchAll({type:"window",includeUncontrolled:true})).then(w=>w.forEach(x=>x.postMessage({hot:1}))).catch(()=>{}):0;
 e.waitUntil(Promise.all([keep,self.registration.showNotification(t,{body:b,icon:"/icon.png",tag:d.tag||"crew",data:{go:d.go||"live",coin:d.coin||""}})]))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const d=e.notification.data||{},m={go:d.go,coin:d.coin};e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async w=>{const c=w.find(x=>{const p=new URL(x.url).pathname;return p==="/"});if(c){c.postMessage(m);return c.focus()}return self.clients.openWindow("/#go="+(d.go||"live")+"-"+(d.coin||""))}))});`;
-const manifest = (k) => ({ name: "Oshi Crew", short_name: "Oshi Crew", id: "/", start_url: k ? "/#s=" + encodeURIComponent(k) : "/", scope: "/", display: "standalone", background_color: "#0B0C0B", theme_color: "#0B0C0B", icons: [{ src: "/icon.png", sizes: "180x180", type: "image/png" }] });
+const manifest = (k) => ({ name: "Oshi Crew", short_name: "Oshi Crew", id: "/", start_url: k ? "/#s=" + encodeURIComponent(k) : "/", scope: "/", display: "standalone", background_color: "#060A12", theme_color: "#060A12", icons: [{ src: "/icon.png", sizes: "180x180", type: "image/png" }] });
 // ---- what Oshi is thinking before she decides. Straight from her own decision log, which is fresher than her saved status
 let DL = { h: null, v: [], t: 0 };
 async function thinking(env, asks) {
@@ -139,5 +139,5 @@ function pressure(T, now) {   // Coinbase marks the side that was waiting: "sell
 async function structView(c) {
   const kk = (g, ms) => cached("sk" + c + g, ms, 600000, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=${g}`)).map(([t, l, h, o, x]) => ({ t, l, h, o, c: x })).sort((a, b) => a.t - b.t)).catch(() => null);
   const [d, h, q, f, m, T] = await Promise.all([kk(86400, 600000), kk(3600, 60000), kk(900, 30000), kk(300, 20000), kk(60, 8000), cached("sp" + c, 4000, 30000, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/trades?limit=1000`)).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size, x.side === "sell"])).catch(() => null)]);
-  return { coin: c, rows: [["Day", d], ["4H", h && join4h(h)], ["1H", h], ["15M", q], ["5M", f], ["1M", m]].map(([n, k]) => [n, ...((k && structure(k)) || ["No data", 0])]), press: T && pressure(T, Date.now() / 1000) };
+  return { coin: c, rows: [["Day", d], ["4H", h && join4h(h)], ["1H", h], ["15M", q], ["5M", f], ["1M", m]].map(([n, k]) => [n, ...((k && structure(k)) || ["No data", 0])]), press: T && pressure(T, Date.now() / 1000), last8: q ? q.filter((x) => x.t + 900 <= Date.now() / 1000).slice(-8).map((x) => (x.c >= x.o ? 1 : -1)) : null };
 }

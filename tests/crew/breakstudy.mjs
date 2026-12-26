@@ -1,0 +1,7 @@
+// node breakstudy.mjs <dir with COIN.json 5-minute candles [t,l,h,o,c,v]>   BOS and CHoCH marks: does price keep going that way?
+import fs from "fs";const A=process.argv[2],f=n=>fs.readFileSync(new URL("./"+n,import.meta.url),"utf8"),{swingsOf,breaksOf}=new Function(f("swing.js.txt")+f("brk.js.txt")+";return{swingsOf,breaksOf}")(),R={};
+const add=(k,w,t)=>{const r=R[k]??={n:0,w:0,g:{}};r.n++;r.w+=w;(r.g[t]??=[0,0])[0]+=w;r.g[t][1]++};
+for(const c of ["BTC","ETH","SOL","XRP"]){const K=JSON.parse(fs.readFileSync(A+"/"+c+".json")).map(([t,l,h,o,cl])=>({time:t,low:l,high:h,open:o,close:cl}));for(const g of [300,900]){let Q=K;if(g>300){const m=new Map();for(const x of K){const t=Math.floor(x.time/g)*g,y=m.get(t);if(!y)m.set(t,{...x,time:t});else{y.high=Math.max(y.high,x.high);y.low=Math.min(y.low,x.low);y.close=x.close}}Q=[...m.values()]}
+const I=new Map(K.map((x,i)=>[x.time,i]));// exactly what the chart would have shown: only candles up to the break, 160 at a time
+for(let e=160;e<Q.length;e++){const w=Q.slice(e-160,e),lb=breaksOf(w,swingsOf(w).z).pop();if(!lb||lb.b!==w[159].time)continue;const s=I.get(lb.b+g-300),z=K[s+3];if(!z||z.time!==lb.b+g+600)continue;const a=K[s].close;if(z.close!==a)add(g/60+"m "+lb.n+" 15 min later kept going",+((z.close-a)*lb.u>0),lb.b)}}}
+for(const [k,r] of Object.entries(R)){const p=r.w/r.n,se=Math.sqrt(Object.values(r.g).reduce((a,[w,n])=>a+(w-p*n)**2,0))/r.n;console.log(k.padEnd(40),(p*100).toFixed(1)+"%","of",r.n,"+/-",(se*196).toFixed(1))}

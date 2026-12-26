@@ -1,0 +1,2 @@
+// breaks: a candle closes past the last confirmed swing. Same way as the last break = BOS (kept going). The other way = CHoCH (may be turning). A swing counts from 3 candles after it, when it was really known
+const breaksOf=(k,z)=>{const B=[];let H=null,L=null,d=0,q=0;for(let j=0;j<k.length;j++){while(q<z.length&&z[q].i+3<=j){if(z[q].h)H=z[q];else L=z[q];q++}const c=k[j].close;for(const u of [1,-1]){const s=u>0?H:L;if(!s||!(u>0?c>s.p:c<s.p))continue;B.push({u,p:s.p,a:s.t,b:k[j].time,n:d&&u!==d?"CHoCH":"BOS"});d=u;if(u>0)H=null;else L=null}}return B};
