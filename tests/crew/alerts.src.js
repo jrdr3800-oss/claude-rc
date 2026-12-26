@@ -34,23 +34,23 @@ async function pSend(kv, r, msg, ttl) {   // one retry if the phone company's se
     if ((st && st !== 429 && st < 500) || i) return st; await new Promise((z) => setTimeout(z, 700)); }
 }
 const KINDS = ["ult", "cls", "arena", "arena2", "whale", "res", "lab"];
-async function pList(kv, env) {   // taking someone's code out of CREW also stops their notifications
-  const ok = new Set(await Promise.all(members(env).map((x) => sha(x[1])))), L = (await kv.list({ prefix: "push:sub:" })).keys, out = [];
-  await Promise.all(L.map(async ({ name }) => { let r = null; try { r = JSON.parse(await kv.get(name)); } catch (e) {} if (!r) return; if (!ok.has(r.who)) return kv.delete(name); out.push({ ...r, id: name }); })); return out;
+async function pList(kv) {
+  const L = (await kv.list({ prefix: "push:sub:" })).keys, out = [];
+  await Promise.all(L.map(async ({ name }) => { let r = null; try { r = JSON.parse(await kv.get(name)); } catch (e) {} if (r) out.push({ ...r, id: name }); })); return out;
 }
 let pTest = new Map();
-async function pushApi(req, env, code) {
+async function pushApi(req, env) {
   const kv = labKV(env), u = new URL(req.url); if (!kv) return json({ setup: "kv" });
   if (req.method === "GET") { const b = +(await kv.get("push:beat")) || 0; return json({ instant: Date.now() / 1000 - (+(await kv.get("push:link")) || 0) < 900, key: await pKey(kv), cron: Date.now() / 1000 - b < 900 }); }
   const t = await req.text(); if (t.length > 3000) return json({ error: "too big" }, 413); let b; try { b = JSON.parse(t); } catch (e) { return json({ error: "bad request" }, 400); }
   const s = b && b.sub; if (!s || typeof s.endpoint !== "string" || s.endpoint.length > 1000 || !pHost(s.endpoint)) return json({ error: "This phone's notification address isn't one I know." }, 400);
-  const id = "push:sub:" + (await sha(s.endpoint)).slice(0, 40), who = await sha(code);
-  if (b.off) { let r = null; try { r = JSON.parse(await kv.get(id)); } catch (e) {} if (r && r.who === who) await kv.delete(id); return json({ ok: 1 }); }
+  const id = "push:sub:" + (await sha(s.endpoint)).slice(0, 40);
+  if (b.off) { await kv.delete(id); return json({ ok: 1 }); }
   let a, p; try { p = _un(s.keys.p256dh); a = _un(s.keys.auth); await crypto.subtle.importKey("raw", p, { name: "ECDH", namedCurve: "P-256" }, false, []); } catch (e) { p = null; } if (!p || p.length !== 65 || a.length !== 16) return json({ error: "bad keys" }, 400);
   if (typeof b.k !== "string" || b.k.length > 100 || !(await kv.get("push:priv:" + b.k))) return json({ error: "old key", rekey: 1 }, 409);
-  const r = { who, k: b.k, site: u.origin, kinds: KINDS.filter((k) => (b.kinds || []).includes(k)), sub: { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }, t: Math.round(Date.now() / 1000) };
+  const r = { k: b.k, site: u.origin, kinds: KINDS.filter((k) => (b.kinds || []).includes(k)), sub: { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }, t: Math.round(Date.now() / 1000) };
   if (b.test) { const l = pTest.get(id) || 0; if (Date.now() - l < 5000) return json({ error: "Wait a few seconds, then try again." }, 429); if (pTest.size > 200) pTest = new Map(); pTest.set(id, Date.now()); const st = await pSend(kv, r, { title: "Alerts are on ✅", body: "Oshi's calls will show up here.", tag: "test", go: "live" }, 120); return json({ ok: st >= 200 && st < 300 ? 1 : 0, st }); }
-  const mine = (await pList(kv, env)).filter((x) => x.who === who && x.id !== id).sort((x, y) => y.t - x.t); for (const x of mine.slice(4)) await kv.delete(x.id); // up to 5 phones a person
+  if ((await pList(kv, env)).filter((x) => x.id !== id).length >= 25) return json({ error: "Alerts are full: 25 phones already have them on." }, 429); // the address is open, so strangers can't push the crew off or run up the bill
   await kv.put(id, JSON.stringify(r)); return json({ ok: 1 });
 }
 // each alert goes out once: it is claimed in storage before it is sent, and the phone also swaps a repeat for the first one
@@ -72,7 +72,7 @@ function pEvents(d, asks, now) {   // same rule as the Live tab: skip it if the 
 }
 async function alertRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const kv = labKV(env); if (!kv) return null; const t0 = T.now(); if (t0 - (+(await kv.get("push:beat")) || 0) > 200) await kv.put("push:beat", String(Math.round(t0)));
-  if (!botOf(env) || !members(env).length) return null; let subs = await pList(kv, env), n = 0, k = 0; if (!subs.length) return 0;
+  if (!botOf(env)) return null; let subs = await pList(kv, env), n = 0, k = 0; if (!subs.length) return 0;
   // Cloudflare allows 32 bot-to-bot calls per run. When Oshi tells us about calls herself, her full list is only a backup, so ask for it less often.
   const inst = t0 - (+(await kv.get("push:link")) || 0) < 240;
   for (;; k++) {

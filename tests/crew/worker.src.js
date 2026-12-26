@@ -1,43 +1,34 @@
-// OSHI CREW 2.4 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
+// OSHI CREW 2.5 - a view-only page for your partners. It is a SEPARATE Worker from the bot.
 // It cannot trade: it holds no Kalshi keys, no PIN, and only ever sends GET requests to the bot for data.
 // Phone notifications and the Lab also need: KV namespace binding LAB, and Cron Trigger * * * * *
 // Needs (Worker > Settings):
 //   Bindings: Service binding named BOT -> your Oshi bot's Worker
 //             Service binding named ARENA -> your Oshi Arena Worker (nova), for the arena winners
-//   Variables and Secrets: secret CREW = Name:code,Name:code   (open /setup on this Worker to make it)
-// To remove someone: delete their Name:code from CREW and deploy.
-const BUILD = "2.4.0"; // 2.4: every round starts with its lines already drawn (15m high and low next to the target) and all the charts read for you. Made from 2.2; 2.3 was never finished. 2.2: swing highs and lows marked on the chart by themselves. 2.1: chart shapes you can tap to draw, a 5-minute chart, levels and trend line on/off. 2.0.2: scores only count calls you could really have bought. 2.0.1: small fixes: clean hourly prices, no missed hourly markets, Adapt always knows the target. 2.0: new look, Terminal tab, market mood, Oshi's voice, A1/A2 on arena alerts. Same calls, same brain. 1.12: Arena 2 as well (service binding ARENA2 -> btc), with its own card and alert switch. 1.11: tells you when a whale makes it a good moment to cash out. 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
+//   No codes and no links to hand out: anyone who has this page's address can look. The old CREW secret isn't used any more.
+const BUILD = "2.5.0"; // 2.5: one plain address for everyone, no codes and no setup page. 2.4: every round starts with its lines already drawn (15m high and low next to the target) and all the charts read for you. Made from 2.2; 2.3 was never finished. 2.2: swing highs and lows marked on the chart by themselves. 2.1: chart shapes you can tap to draw, a 5-minute chart, levels and trend line on/off. 2.0.2: scores only count calls you could really have bought. 2.0.1: small fixes: clean hourly prices, no missed hourly markets, Adapt always knows the target. 2.0: new look, Terminal tab, market mood, Oshi's voice, A1/A2 on arena alerts. Same calls, same brain. 1.12: Arena 2 as well (service binding ARENA2 -> btc), with its own card and alert switch. 1.11: tells you when a whale makes it a good moment to cash out. 1.10: whales, a tested forecast of the next one, and the arena card says which prices it uses. 1.9.2: menu can't float, live coin prices, 10 redraws a second, no false "late". 1.9.1: arena alerts follow the arena's whole CALLS list, any price, all 4 coins. // 1.9: the arena's winners, their buys and cash-outs, on Live and as alerts (service binding ARENA -> nova). // 1.8: calls arrive the second Oshi makes them (needs Oshi 6.1.4 with a service binding CREW back to this Worker). // 1.7: phone notifications for everyone in the crew, what Oshi is thinking before she calls, and structure + buy/sell pressure under the chart. // 1.6: the new coins on the Chart tab. // 1.5: DOGE, NEAR, ZEC, BNB, HYPE and gold on Live, Practice and Lab. Each picked its own strategies from 500. Lab setup fix. // 1.4: Lab tab, DOGE and NEAR paper strategies. // 1.3: TradingView-style candles (no glow) on a dark fire background. // 1.1: chart tab + call strength. 1.2: forgiving setup, and the page shows which setup step is missing
 const PAGE = __PAGE__;
 const ART = { "/fire.webp": ["image/webp", "__FIRE__"], "/icon.png": ["image/png", "__ICON__"] };
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
 const SEC = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer" };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", ...SEC } });
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
-// forgiving on purpose: CREW / crew / Crew all work, "Name:code" or just "code", stray quotes and spaces are ignored, capitals don't matter
-const norm = (x) => String(x || "").replace(/[\s"'\u2018\u2019\u201c\u201d]/g, "").toLowerCase();
-const crewRaw = (env) => { for (const k of Object.keys(env)) if (k.trim().toUpperCase() === "CREW" && typeof env[k] === "string") return env[k]; return ""; };
-const okCode = (c) => c.length >= 8 && c.length <= 64;
-const members = (env) => crewRaw(env).split(/[,;\n]/).map((x) => { const i = x.search(/[:\uff1a=]/); return i >= 0 ? [x.slice(0, i).trim() || "Me", norm(x.slice(i + 1))] : ["Me", norm(x)]; }).filter((x) => okCode(x[1])).slice(0, 12);
 // the bot connection: BOT if it's there, otherwise the only service binding there is
 const botOf = (env) => { const f = Object.keys(env).filter((k) => env[k] && typeof env[k] === "object" && typeof env[k].fetch === "function" && k !== "ASSETS" && !/^ARENA2?$/i.test(k.trim())), n = f.find((k) => k.trim().toUpperCase() === "BOT") || (f.length === 1 ? f[0] : null); return n ? env[n] : null; };
 async function setupState(env) {   // says only which step is missing, never a name or code
-  const crew = members(env).length ? "ok" : crewRaw(env).trim() ? "short" : "missing", b = botOf(env); let link = "missing";
+  const b = botOf(env); let link = "missing";
   if (b) try { const v = await cached("ver", 30000, 60000, () => bot(env, "/api/ver")); link = v && v.v ? "ok" : "wrong"; } catch (e) { link = "wrong"; }
   let alerts = "kv"; const kv = labKV(env); if (kv) try { alerts = Date.now() / 1000 - (+(await kv.get("push:beat")) || 0) < 900 ? "ok" : "cron"; } catch (e) { alerts = "cron"; }
   let instant = false; if (kv) try { instant = Date.now() / 1000 - (+(await kv.get("push:link")) || 0) < 900; } catch (e) {}
   let arena = "missing"; if (arenaOf(env)) try { arena = "ok " + String((await arGet(env)).build || "").slice(0, 8); } catch (e) { arena = "wrong"; }
   let arena2 = "missing"; if (bindOf(env, "ARENA2")) try { arena2 = "ok " + String((await arGet(env, AR2)).build || "").slice(0, 8); } catch (e) { arena2 = "wrong"; }
-  return { build: BUILD, crew, bot: link, alerts, instant, arena, arena2, ready: crew === "ok" && link === "ok" };
-}
-async function who(req, env) {
-  let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} c = norm(c).replace(/^[^:]*:/, ""); if (!okCode(c)) return null;
-  const h = await sha(c); let n = null; for (const [name, k] of members(env)) if ((await sha(k)) === h) n = name; return n;
+  return { build: BUILD, crew: "open", bot: link, alerts, instant, arena, arena2, ready: link === "ok" };
 }
 // finished answers are reused for a few seconds, so 5 phones cost the bot about the same as 1. Only finished data is shared between visitors
 // (never a request in progress: Cloudflare can hang those). A failed refresh keeps the last good copy for a short time only.
 const C = new Map();
 async function cached(k, ms, keep, f) {
   const c = C.get(k), t = Date.now(); if (c && t - c.t < ms) return c.v;
+  if (c) { if (c.b && t - c.b < 1500 && t - c.t < Math.min(keep, ms * 3)) return c.v; c.b = t; } // someone else is already fetching a new one: use the last one for this moment
   try { const v = await f(); C.set(k, { v, t: Date.now() }); return v; } catch (e) { if (c && Date.now() - c.t < keep) return c.v; throw e; }
 }
 const lim = (ms) => ({ signal: AbortSignal.timeout(ms) });
@@ -69,7 +60,7 @@ async function chartData(env, u) {
 }
 // runs before any of her code: adds this phone's crew code, and stops anything that isn't a plain read
 const CHART_JS = `(()=>{const F=window.fetch.bind(window),N=()=>Promise.resolve(new Response('{"error":"view only"}',{status:403,headers:{"content-type":"application/json"}}));
-window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),location.href),m=String((o&&o.method)||(u&&u.method)||"GET").toUpperCase();if(m!=="GET"||x.origin!==location.origin||!/^\\/api\\/(state|q|ticks|candles|ver|db|result)$/.test(x.pathname))return N();return F(x.href,{cache:"no-store",headers:{"x-crew-code":encodeURIComponent(localStorage.getItem("crew.code")||"")}})};
+window.fetch=(u,o)=>{const x=new URL(typeof u==="string"?u:u.url||String(u),location.href),m=String((o&&o.method)||(u&&u.method)||"GET").toUpperCase();if(m!=="GET"||x.origin!==location.origin||!/^\\/api\\/(state|q|ticks|candles|ver|db|result)$/.test(x.pathname))return N();return F(x.href,{cache:"no-store"})};
 try{const Z=new Promise(()=>{});Object.defineProperty(navigator,"serviceWorker",{value:{register:()=>Z,ready:Z,controller:null,addEventListener(){},getRegistration:()=>Promise.resolve(undefined),getRegistrations:()=>Promise.resolve([])}})}catch(e){}
 try{speechSynthesis.speak=()=>{}}catch(e){}window.alert=()=>{};window.confirm=()=>false;window.prompt=()=>null;window.open=()=>null;
 // chart look: plain TradingView-style candles. __glow tells her page to skip its glowing copy of the chart, so there is also less to draw
@@ -156,9 +147,7 @@ export default {
       if (req.method !== "GET" && req.method !== "HEAD" && !(req.method === "POST" && u.pathname === "/api/push")) return json({ error: "This page is view-only." }, 405);
       if (u.pathname.startsWith("/api/")) {
         if (u.pathname === "/api/setup") return json(await setupState(env));
-        if (!members(env).length) return json({ error: "Not set up yet. The owner needs to add the CREW secret." }, 503);
-        if (!(await who(req, env))) return json({ error: "That code isn't on the list. Ask for a new link." }, 401);
-        if (u.pathname === "/api/push") { let c = req.headers.get("x-crew-code") || ""; try { c = decodeURIComponent(c); } catch (e) {} return await pushApi(req, env, norm(c).replace(/^[^:]*:/, "")); }
+        if (u.pathname === "/api/push") return await pushApi(req, env);
         if (u.pathname === "/api/lab") return json(await labView(env));
         if (!botOf(env)) return json({ error: "Not set up yet. The owner needs to add the BOT binding." }, 503);
         if (u.pathname === "/api/live") return json(await live(env));
@@ -172,12 +161,13 @@ export default {
         const x = await chartData(env, u); if (x) return json(x);
         return json({ error: "not found" }, 404);
       }
-      if (u.pathname === "/" || u.pathname === "/setup") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss://advanced-trade-ws.coinbase.com; img-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
+      if (u.pathname === "/setup") return new Response(null, { status: 302, headers: { ...SEC, location: "/" } });
+      if (u.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss://advanced-trade-ws.coinbase.com; img-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...SEC } });
       if (u.pathname === "/sw.js") return new Response(SW, { headers: { ...SEC, "content-type": "text/javascript;charset=utf-8" } });
-      if (u.pathname === "/app.webmanifest") { const k = u.searchParams.get("k") || ""; return new Response(JSON.stringify(manifest(k.length <= 64 ? k : "")), { headers: { ...SEC, "content-type": "application/manifest+json" } }); }
+      if (u.pathname === "/app.webmanifest") { return new Response(JSON.stringify(manifest("")), { headers: { ...SEC, "content-type": "application/manifest+json" } }); }
       if (ART[u.pathname]) return new Response(Uint8Array.from(atob(ART[u.pathname][1]), (c) => c.charCodeAt(0)), { headers: { ...SEC, "content-type": ART[u.pathname][0], "cache-control": "public, max-age=604800" } });
-      if (u.pathname === "/oshi-chart") { // no private data in this page itself: it's code only, and its data needs a crew code
-        if (!botOf(env) || !members(env).length) return new Response("Not set up yet.", { status: 503, headers: SEC });
+      if (u.pathname === "/oshi-chart") {
+        if (!botOf(env)) return new Response("Not set up yet.", { status: 503, headers: SEC });
         const h = await cached("page", 60000, 3600000, async () => { const r = await botOf(env).fetch("https://bot/", lim(10000)); if (!r.ok) throw new Error("page " + r.status); return chartPage(await r.text()); });
         return new Response(h, { headers: { ...SEC, "x-frame-options": "SAMEORIGIN", "content-type": "text/html;charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss://advanced-trade-ws.coinbase.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" } });
       }
