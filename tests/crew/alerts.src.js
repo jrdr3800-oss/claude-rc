@@ -33,7 +33,7 @@ async function pSend(kv, r, msg, ttl) {   // one retry if the phone company's se
   for (let i = 0; ; i++) { let st = 0; try { const x = await fetch(u.href, { method: "POST", headers: { authorization: await pAuth(kv, r.k, u.origin, r.site), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(Math.max(0, Math.round(ttl))), urgency: "high" }, body: await pSeal(_un(r.sub.keys.p256dh), _un(r.sub.keys.auth), JSON.stringify(msg)), ...lim(7000) }); st = x.status; } catch (e) { console.log("push error", String(e).slice(0, 90)); }
     if ((st && st !== 429 && st < 500) || i) return st; await new Promise((z) => setTimeout(z, 700)); }
 }
-const KINDS = ["ult", "cls", "arena", "arena2", "whale", "res", "lab"];
+const KINDS = ["ult", "cls", "arena", "arena2", "whale", "res", "lab", "live"]; // "live" is a filter, not a kind of alert: no alert when the price is already gone
 async function pList(kv, env) {   // taking someone's code out of CREW also stops their notifications
   const ok = new Set(await Promise.all(members(env).map((x) => sha(x[1])))), L = (await kv.list({ prefix: "push:sub:" })).keys, out = [];
   await Promise.all(L.map(async ({ name }) => { let r = null; try { r = JSON.parse(await kv.get(name)); } catch (e) {} if (!r) return; if (!ok.has(r.who)) return kv.delete(name); out.push({ ...r, id: name }); })); return out;
@@ -56,7 +56,7 @@ async function pushApi(req, env, code) {
 // each alert goes out once: it is claimed in storage before it is sent, and the phone also swaps a repeat for the first one
 const SENT = new Map();
 async function pushOut(kv, subs, ev) {
-  const to = subs.filter((s) => s.kinds.includes(ev.kind)); if (!to.length || SENT.has(ev.tag)) return 0; SENT.set(ev.tag, 1); if (SENT.size > 500) SENT.delete(SENT.keys().next().value);
+  const to = subs.filter((s) => s.kinds.includes(ev.kind) && !(ev.bad && s.kinds.includes("live"))); if (!to.length || SENT.has(ev.tag)) return 0; SENT.set(ev.tag, 1); if (SENT.size > 500) SENT.delete(SENT.keys().next().value);
   try { if (await kv.get("push:did:" + ev.tag)) return 0; await kv.put("push:did:" + ev.tag, "1", ev.kind === "lab" ? {} : { expirationTtl: 86400 }); } catch (e) { SENT.delete(ev.tag); throw e; } // storage hiccup: try again on the next check
   const st = await Promise.all(to.map(async (s) => { const c = await pSend(kv, s, ev.msg, ev.ttl).catch(() => 0); if (c === 404 || c === 410) await kv.delete(s.id).catch(() => {}); return c; })); return st.filter((x) => x >= 200 && x < 300).length;
 }
@@ -65,7 +65,7 @@ function pEvents(d, asks, now) {   // same rule as the Live tab: skip it if the 
   const E = [], id = (o) => [o.ticker || o.coin + Math.round(o.closeAt), o.side].join("_");
   for (const o of d.open) { const left = o.closeAt - now, q = asks[o.coin], a = q && q.ticker === o.ticker ? (o.side === "UP" ? q.yes : q.no) : null;
     if (left > 45 && now - o.ts < 200 && o.cashed == null) { const bad = a != null && (a > o.ask + 2 || a <= o.ask - 8), tag = "call_" + id(o);
-      E.push({ kind: tierOf(o), by: o, tag, ttl: left, msg: { title: `${bad ? "SKIP · " : ""}${o.coin} ${o.side} · ${tName(o)}`, body: a == null ? `Called at ${o.ask}¢. Skip it above ${o.ask + 2}¢.` : a > o.ask + 2 ? `Called at ${o.ask}¢, already ${a}¢. Too late, skip it.` : a <= o.ask - 8 ? `Called at ${o.ask}¢, now ${a}¢. It's moving against this call.` : `Called at ${o.ask}¢, now ${a}¢. Skip it above ${o.ask + 2}¢.`, tag, cl: o.closeAt, coin: o.coin, go: "chart", o } }); }
+      E.push({ kind: tierOf(o), by: o, bad, tag, ttl: left, msg: { title: `${bad ? "SKIP · " : ""}${o.coin} ${o.side} · ${tName(o)}`, body: a == null ? `Called at ${o.ask}¢. Skip it above ${o.ask + 2}¢.` : a > o.ask + 2 ? `Called at ${o.ask}¢, already ${a}¢. Too late, skip it.` : a <= o.ask - 8 ? `Called at ${o.ask}¢, now ${a}¢. It's moving against this call.` : `Called at ${o.ask}¢, now ${a}¢. Skip it above ${o.ask + 2}¢.`, tag, cl: o.closeAt, coin: o.coin, go: "chart", o } }); }
     if (o.cashed != null && left > 0) { const tag = "cash_" + id(o); E.push({ kind: "res", by: o, tag, ttl: left, msg: { title: `💰 ${o.coin} ${o.side} cashed out`, body: `Oshi sold at ${o.cashed}¢. She called it at ${o.ask}¢.`, tag, cl: o.closeAt, coin: o.coin, go: "chart" } }); } }
   for (const t of d.trades) if (!t.sold && t.closeAt <= now && now - t.closeAt < 600) { const tag = "done_" + [t.ticker || t.coin + Math.round(t.closeAt), t.side].join("_"); E.push({ kind: "res", by: t, tag, ttl: 1800, msg: { title: `${t.won ? "✅" : "❌"} ${t.coin} ${t.side} ${t.won ? "won" : "lost"}`, body: `${usd2(t.pnl)} on paper. Called at ${t.ask}¢.`, tag, coin: t.coin, go: "record" } }); }
   return E;
@@ -98,7 +98,9 @@ async function hook(req, env, ctx) {
   const x = b.o || {}, o = { coin: x.coin, side: x.side, ask: +x.ask, p: +x.p, tier: x.tier === "plus" ? "plus" : "classic", ticker: String(x.ticker || ""), closeAt: +x.closeAt, ts: +x.ts, cashed: b.kind === "cash" && +x.cashed > 0 ? +x.cashed : null };
   if (!["call", "cash"].includes(b.kind) || !COINS.includes(o.coin) || !["UP", "DOWN"].includes(o.side) || !(o.ask > 0 && o.ask < 100) || !(o.closeAt > now && o.closeAt < now + 1000) || !/^KX[A-Z0-9-]{5,40}$/.test(o.ticker) || (b.kind === "cash" && o.cashed == null)) return json({ error: "bad call" }, 400);
   if (HOT.size > 40) HOT.clear(); HOT.set(o.ticker + o.side, o); if (!kv) return json({ ok: 1 });
-  const go = (async () => { const subs = await pList(kv, env); for (const e of pEvents({ open: [o], trades: [] }, {}, now)) await pushOut(kv, e.kind === "res" ? subs.filter((s) => s.kinds.includes(tierOf(o))) : subs, e); })().catch((e) => console.log("hook error", String(e).slice(0, 120)));
+  const go = (async () => { const subs = await pList(kv, env), asks = {};
+    if (b.kind === "call" && subs.some((s) => s.kinds.includes("live") && s.kinds.includes(tierOf(o)))) { const k = await Promise.race([book(o.ticker), new Promise((r) => setTimeout(r, 900, null))]).catch(() => null); if (k) asks[o.coin] = { ticker: o.ticker, yes: k.ya == null ? null : Math.ceil(k.ya), no: k.na == null ? null : Math.ceil(k.na) }; } // is her price still there? Kalshi is asked for at most 0.9 s, then the alert goes out either way
+    for (const e of pEvents({ open: [o], trades: [] }, asks, now)) await pushOut(kv, e.kind === "res" ? subs.filter((s) => s.kinds.includes(tierOf(o))) : subs, e); })().catch((e) => console.log("hook error", String(e).slice(0, 120)));
   if (ctx && ctx.waitUntil) ctx.waitUntil(go); else await go; return json({ ok: 1 });
 }
 async function labAlerts(env, s) {
