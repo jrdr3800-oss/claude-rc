@@ -111,7 +111,7 @@ if(d.cl){const s=Math.floor(d.cl-Date.now()/1000);if(s>0)b+=" "+Math.floor(s/60)
 const keep=d.o?caches.open("crew").then(c=>c.put("/_call_"+d.tag,new Response(JSON.stringify(d.o)))).then(()=>self.clients.matchAll({type:"window",includeUncontrolled:true})).then(w=>w.forEach(x=>x.postMessage({hot:1}))).catch(()=>{}):0;
 e.waitUntil(Promise.all([keep,self.registration.showNotification(t,{body:b,icon:"/icon.png",tag:d.tag||"crew",data:{go:d.go||"live",coin:d.coin||""}})]))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const d=e.notification.data||{},m={go:d.go,coin:d.coin};e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async w=>{const c=w.find(x=>{const p=new URL(x.url).pathname;return p==="/"});if(c){c.postMessage(m);return c.focus()}return self.clients.openWindow("/#go="+(d.go||"live")+"-"+(d.coin||""))}))});`;
-const manifest = (k) => ({ name: "Oshi Crew", short_name: "Oshi Crew", id: "/", start_url: k ? "/#s=" + encodeURIComponent(k) : "/", scope: "/", display: "standalone", background_color: "#03080D", theme_color: "#03080D", icons: [{ src: "/icon.png", sizes: "180x180", type: "image/png" }] });
+const manifest = (k) => ({ name: "Oshi Crew", short_name: "Oshi Crew", id: "/", start_url: k ? "/#s=" + encodeURIComponent(k) : "/", scope: "/", display: "standalone", background_color: "#0B0C0B", theme_color: "#0B0C0B", icons: [{ src: "/icon.png", sizes: "180x180", type: "image/png" }] });
 // ---- what Oshi is thinking before she decides. Straight from her own decision log, which is fresher than her saved status
 let DL = { h: null, v: [], t: 0 };
 async function thinking(env, asks) {

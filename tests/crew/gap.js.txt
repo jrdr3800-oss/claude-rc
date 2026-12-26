@@ -1,0 +1,4 @@
+// fair value gaps: 3 candles where the first and third don't overlap, so price skipped a strip. Keeps only the part that's still open. k = finished candles
+const gapsOf=(k,px)=>{const n=k.length,G=[];if(n<24)return G;for(let i=Math.max(21,n-160);i<n-1;i++){const a=k[i-1],b=k[i+1];let u=0;for(let j=i-20;j<i;j++)u+=k[j].high-k[j].low;u/=20;for(const d of [1,-1]){let hi=d>0?b.low:a.low,lo=d>0?a.high:b.high;if(!(u>0&&hi-lo>=.25*u))continue;
+for(let j=i+2;j<n&&hi>lo;j++)if(d>0){if(k[j].low<hi)hi=k[j].low}else if(k[j].high>lo)lo=k[j].high;if(d>0?px<hi:px>lo){if(d>0)hi=px;else lo=px}if(hi-lo>=.1*u)G.push({d,hi,lo,t:k[i].time})}}
+const far=g=>px>g.hi?px-g.hi:px<g.lo?g.lo-px:0;return G.sort((x,y)=>far(x)-far(y)).slice(0,4)};
