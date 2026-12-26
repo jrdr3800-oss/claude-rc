@@ -1,6 +1,6 @@
 // swings: a high or low that sticks out past the 3 candles on each side, and is a real move. k = finished candles. "mb" = one that might be forming now
 const swingsOf=k=>{const n=k.length;if(n<20)return{z:[],mb:null,st:""};const w=k.slice(-60),u=w.reduce((a,b)=>a+b.high-b.low,0)/w.length;if(!(u>0))return{z:[],mb:null,st:""};
-const z=[],add=(h,i)=>{const p=h?k[i].high:k[i].low,l=z[z.length-1];if(l&&l.h===h){if(h?p>l.p:p<l.p)z[z.length-1]={h,i,p,t:k[i].time}}else if(!l||Math.abs(p-l.p)>=1.5*u)z.push({h,i,p,t:k[i].time})};
+const z=[],add=(h,i)=>{const p=h?k[i].high:k[i].low,l=z[z.length-1];if(l&&l.h===h){if(h?p>l.p:p<l.p)z[z.length-1]={h,i,p,t:k[i].time}}else if(!l||(i>l.i&&Math.abs(p-l.p)>=1.5*u))z.push({h,i,p,t:k[i].time})};
 for(let i=3;i<n-3;i++){let H=1,L=1;for(let j=1;j<4;j++){if(k[i-j].high>k[i].high||k[i+j].high>k[i].high)H=0;if(k[i-j].low<k[i].low||k[i+j].low<k[i].low)L=0}if(H)add(1,i);if(L)add(0,i)}
 const nm=(h,p,q)=>q==null?(h?"High":"Low"):Math.abs(p-q)<=.1*u?(h?"Same high":"Same low"):h?(p>q?"HH":"LH"):(p>q?"HL":"LL");for(let i=0;i<z.length;i++)z[i].n=nm(z[i].h,z[i].p,i>1?z[i-2].p:null);
 let mb=null;const l=z[z.length-1];if(l){const h=l.h?0:1;let j=l.i+1;for(let i=j;i<n;i++)if(h?k[i].high>k[j].high:k[i].low<k[j].low)j=i;if(j<n&&j>=n-3){const p=h?k[j].high:k[j].low,c=k[n-1].close,b=h?p-c:c-p;if(Math.abs(p-l.p)>=1.5*u&&b>=.5*u)mb={h,p,t:k[j].time}}}
