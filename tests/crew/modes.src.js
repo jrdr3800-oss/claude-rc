@@ -1,6 +1,8 @@
 // ---- MODES: new ideas on paper, at Kalshi's live order book. Nothing here can place an order.
 // A buy counts only if the price is still there about 3 seconds later. "Proven" needs 200+ trades, clearly ahead, and both halves in profit.
 const MD_ALL = {
+  str: ["Strict", "Oshi's own calls, filtered. It buys only when the real price is 60-90¢ and has climbed 5¢ or more since the minute before her call. It cashes out at 90¢ or better."],
+  evr: ["Every call", "The same thing with no filter, so you can see if Strict is really helping."],
   net: ["🕸 Network", "Hourly markets like \"BTC above $45,000\". Buys the side that's already ahead at 83-91¢, with 15 to 45 minutes left, and holds."],
   dip: ["🪂 Dip buys", "Same hourly markets. When a side that was 85¢ or more drops to 55-75¢, it buys the dip and holds."],
   sig: ["📐 Chart signals", "15-minute rounds. Waits for a double bottom or double top on the 1-minute candles, then buys the breakout under 80¢."],
@@ -27,8 +29,20 @@ async function modeRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => n
   const kv = labKV(env); if (!kv) return null; const t0 = T.now(); if (t0 >= MDR && t0 - MDR < 30) return null; MDR = t0; const slot = Math.floor(t0 / 60) % 2;
   let s = join(await mdRead(kv), MDM), fail = null; if (!s.since) s.since = t0; const note = (e) => { fail = String(e.message || e).slice(0, 80); }, want = [];
   await T.sleep(9000); // starts after the Lab and the alerts, so they never ask Kalshi all at once
-  const hcl = Math.ceil((t0 + 1) / 3600) * 3600, hl = (hcl - T.now()) / 60;
   const bought = (id, c, cl) => [s.open, s.done].some((o) => Object.values(o).some((t) => t.s === id && t.c === c && t.cl === cl));
+  // look at the real order book, wait, look again: that second price is what it pays
+  const px = async (w) => { try { const b = await book(w.tk); return w.sd === "UP" ? b.ya : b.na; } catch (e) { note(e); return null; } };
+  const enter = async (W) => { if (!W.length) return; const read = async () => { const tk = [...new Set(W.map((w) => w.tk + "|" + w.sd))], v = await Promise.all(tk.map((k) => px({ tk: k.split("|")[0], sd: k.split("|")[1] }))); return W.map((w) => v[tk.indexOf(w.tk + "|" + w.sd)]); }, one = await read(); await T.sleep(3000); const two = await read(), now = T.now();
+    W.forEach((w, i) => { const a = one[i], f = two[i]; if (a == null || f == null || a < w.lo || a > w.hi || f > a + 2 || w.cl - now < 60) return; s.open[w.id + "|" + w.tk + "|" + w.sd] = { s: w.id, c: w.c, tk: w.tk, cl: w.cl, sd: w.sd, a, f, t: Math.round(now), ...(w.k ? { k: w.k } : {}) }; }); };
+  // Strict: her calls from the minute that just ended, at the price a person can get now. First in line, because these prices move fast
+  { const mn = Math.floor(T.now() / 60) * 60, lt = (900 - mn % 900) / 60, mine = Object.keys(s.open).filter((k) => (s.open[k].s === "str" || s.open[k].s === "evr") && s.open[k].cl - T.now() > 20);
+    const cash = async () => { if (!mine.length) return; const m = [...new Set(mine.map((k) => s.open[k].tk + "|" + s.open[k].sd))], bid = async () => Promise.all(m.map(async (k) => { try { const b = await book(k.split("|")[0]); return k.endsWith("|UP") ? b.yb : b.nb; } catch (e) { note(e); return null; } })), one = await bid(); if (!one.some((b) => b >= 90)) return; await T.sleep(3000); const two = await bid();
+      for (const k of mine) { const t = s.open[k], i = m.indexOf(t.tk + "|" + t.sd); if (!(one[i] >= 90 && two[i] >= 90)) continue; const x = two[i], d = { s: t.s, c: t.c, sd: t.sd, a: t.a, f: t.f, x, d: dayOf(t.cl), cl: t.cl }; d.w = gain(d, d.f) > 0 ? 1 : 0; s.done[k] = d; delete s.open[k]; } };
+    const pick = async () => { if (lt > 12 || lt < 2) return; try { const db = await cached("dbs", 6000, 6000, async () => shape(await bot(env, "/api/db"))), L = db.open.filter((o) => o.ts >= mn - 60 && o.ts < mn && o.closeAt > mn && COINS.includes(o.coin) && !bought("evr", o.coin, o.closeAt)); if (!L.length) return;
+      const was = {}; for (const m of (await jget(`${KA}/markets/candlesticks?market_tickers=${[...new Set(L.map((o) => o.ticker))].join(",")}&start_ts=${mn - 180}&end_ts=${mn}&period_interval=1`)).markets || []) was[m.market_ticker || m.ticker] = (m.candlesticks || []).find((k) => k.end_period_ts === mn - 60);
+      await enter(L.flatMap((o) => { const w = { c: o.coin, tk: o.ticker, cl: o.closeAt, sd: o.side }, k = was[o.ticker], p = !k ? NaN : o.side === "UP" ? Math.round(+k.yes_ask.close_dollars * 100) : 100 - Math.round(+k.yes_bid.close_dollars * 100); return [{ ...w, id: "evr", lo: 1, hi: 99 }, ...(p > 0 ? [{ ...w, id: "str", lo: Math.max(60, p + 5), hi: 90 }] : [])]; })); } catch (e) { note(e); } };
+    await Promise.all([cash(), pick()]); }
+  const hcl = Math.ceil((t0 + 1) / 3600) * 3600, hl = (hcl - T.now()) / 60;
   s.last.top = s.last.top && s.last.top.cl === hcl ? s.last.top : { cl: hcl, m: {} }; const top = s.last.top.m;
   if (hl <= 46 && hl >= 5) for (const c of COINS) { if (bought("net", c, hcl) && bought("dip", c, hcl)) continue;
     try { const go = () => jget(`${KA}/markets?series_ticker=KX${c}D&status=open&min_close_ts=${hcl - 60}&max_close_ts=${hcl + 60}&limit=1000`), M = (await go().catch(async (e) => { if (!/429/.test(e.message)) throw e; await T.sleep(2500); return go(); })).markets || []; // Kalshi busy: one more try
@@ -44,15 +58,13 @@ async function modeRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => n
       if (A) { const p = k[k.length - 1].c, r = (n) => p / k[k.length - 1 - n].c - 1, d = Math.sign(r(5)), db = await cached("db", 45000, 60000, async () => shape(await bot(env, "/api/db"))), l = db.last[c] || {}, tg = l.tk === q.ticker && l.target ? l.target : d && Math.sign(r(15)) === d && Math.abs(r(15)) > 0.001 ? +(await jget(`${KA}/markets/${q.ticker}`)).market?.floor_strike || null : null; // her note can be a few minutes old, so ask Kalshi for the target when it's needed
         if (d && tg && Math.sign(r(15)) === d && Math.abs(r(15)) > 0.001 && Math.sign(p - tg) === d) { const P = pressure((await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/trades?limit=1000`)).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size, x.side === "sell"]), Date.now() / 1000); if (P && (d > 0 ? P.buy >= 60 : P.buy <= 40)) want.push({ id: "ada", c, tk: q.ticker, cl, sd: d > 0 ? "UP" : "DOWN", lo: 40, hi: 80 }); } }
     } catch (e) { note(e); } }));
-  // look at the real order book, wait, look again: that second price is what it pays
-  if (want.length) { const px = async (w) => { try { const b = await book(w.tk); return w.sd === "UP" ? b.ya : b.na; } catch (e) { note(e); return null; } }, one = await Promise.all(want.map(px)); await T.sleep(3000); const two = await Promise.all(want.map(px)), now = T.now();
-    want.forEach((w, i) => { const a = one[i], f = two[i]; if (a == null || f == null || a < w.lo || a > w.hi || f > a + 2 || w.cl - now < 60) return; s.open[w.id + "|" + w.tk + "|" + w.sd] = { s: w.id, c: w.c, tk: w.tk, cl: w.cl, sd: w.sd, a, f, t: Math.round(now), ...(w.k ? { k: w.k } : {}) }; }); }
+  await enter(want);
   const now = T.now(), due = [...new Set(Object.values(s.open).filter((t) => t.cl + 30 < now).map((t) => t.tk))].slice(0, 12);
   await Promise.all(due.map(async (tk) => { try { const r = (await jget(`${KA}/markets/${tk}`)).market?.result; for (const k in s.open) { const t = s.open[k]; if (t.tk !== tk) continue; if (r === "yes" || r === "no") { s.done[k] = { s: t.s, c: t.c, sd: t.sd, a: t.a, f: t.f, x: null, w: (t.sd === "UP") === (r === "yes") ? 1 : 0, d: dayOf(t.cl), cl: t.cl, ...(t.k ? { k: t.k } : {}) }; delete s.open[k]; } else if (now - t.cl > 86400) delete s.open[k]; } } catch (e) { note(e); } }));
   s.beat = now; s = join(await mdRead(kv), s); fold(s, now); s.beat = now; s.fail = fail; MDM = s; await kv.put("md" + slot, JSON.stringify(s)); return s;
 }
 async function modeView(env) {
   const kv = labKV(env); if (!kv) return { setup: "kv" }; const s = await cached("modes", 15000, 60000, () => mdRead(kv)), now = Date.now() / 1000; if (!s.beat) return { setup: "wait" };
-  const nm = (t) => ({ s: t.s, c: t.c, sd: t.sd, f: t.f, cl: t.cl, k: t.k ?? null });
-  return { now, since: s.since, late: now - s.beat > 300, names: MD_ALL, rows: mdBoard(s), open: Object.values(s.open).map((t) => ({ ...nm(t), t: t.t })), rec: Object.values(s.done).sort((a, b) => b.cl - a.cl).slice(0, 40).map((t) => ({ ...nm(t), w: t.w, p: gain(t, t.f) / 100 * QTY })) };
+  const nm = (t) => ({ s: t.s, c: t.c, sd: t.sd, f: t.f, cl: t.cl, k: t.k ?? null, x: t.x ?? null });
+  return { now, since: s.since, late: now - s.beat > 300, names: MD_ALL, rows: mdBoard(s), open: Object.values(s.open).filter((t) => t.s !== "evr").map((t) => ({ ...nm(t), t: t.t })), rec: Object.values(s.done).filter((t) => t.s !== "evr").sort((a, b) => b.cl - a.cl).slice(0, 40).map((t) => ({ ...nm(t), w: t.w, p: gain(t, t.f) / 100 * QTY })) };
 }
