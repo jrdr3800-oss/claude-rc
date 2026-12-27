@@ -12,3 +12,4 @@ exits.py / replay.py / strict.py, Dec 26 2026.
 - exits.py: stop-losses, cash-outs and trailing stops at 6 price ranges and 2 time windows: 0 of 108 made money in both periods. Stops usually cost more than holding.
 - replay.py: 454 of Oshi's calls at the price one minute-close later: she paid 57.7c on paper, a person 65.0c. +8.7c per $1 on paper, -6.7c real.
 - strict.py: her confidence adds nothing beyond Kalshi's price (weight -0.17 +/- 0.30). One filter came out about even (60-90c, up 5c+, cash at 90: early +2.0c, late +0.9c, both well inside the noise). It was picked after looking at this data, so only new trades count. It runs on paper as Strict in Crew 3.1.
+- downonly.py, Dec 27: DOWN-only doesn't make money. Oshi's DOWN calls at real prices -3.1c per $1 (early half +8.7, late half -14.8), UP -9.2c. All Kalshi rounds: DOWN in a falling market -6.9c / -2.8c (old / new period).
