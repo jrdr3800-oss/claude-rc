@@ -1,0 +1,19 @@
+// ---- this round, read on the phone from the same candles as the chart: 15m high and low, ceiling and floor, how the round started, and what price did at a line.
+// Nothing here waits on the server, so a new round's lines are up the moment it starts. Same rules as tests/lab-hunt/lines.py and straight.py
+const avgH=K=>K.length?K.reduce((a,x)=>a+x.h-x.l,0)/K.length:0;
+// the closest 15m high above and low below that price hasn't passed since. At a 24-hour high or low there is none, so it uses the 24-hour one: there's always a line
+const hl15=k=>{const n=k.length;if(n<20)return null;const C=k[n-1].c,u=avgH(k.slice(-20));let hi=null,lo=null,mh=Math.max(k[n-1].h,k[n-2].h),ml=Math.min(k[n-1].l,k[n-2].l);
+for(let i=n-3;i>=2&&(hi==null||lo==null);i--){const x=k[i];if(hi==null&&x.h>=mh&&x.h>=k[i-1].h&&x.h>=k[i-2].h&&x.h-C>=.25*u)hi=x.h;if(lo==null&&x.l<=ml&&x.l<=k[i-1].l&&x.l<=k[i-2].l&&C-x.l>=.25*u)lo=x.l;mh=Math.max(mh,x.h);ml=Math.min(ml,x.l)}
+return{hi:hi==null?Math.max(...k.map(x=>x.h)):hi,lo:lo==null?Math.min(...k.map(x=>x.l)):lo,dh:hi==null?1:0,dl:lo==null?1:0}};
+// ceiling (s=1) or floor (s=-1): the closest price in the last 60 finished minutes that turned it around, twice or more if there is one. n = how many times
+const turnAt=(K,s,u)=>{const X=K.map(x=>s>0?x.h:-x.l),c=K[K.length-1].c*s,n=X.length,P=[];for(let i=2;i<n-2;i++)if(X[i]>=Math.max(X[i-2],X[i-1],X[i+1],X[i+2]))P.push(i);let b=null;
+for(let j=P.length-1;j>=0;j--){const T=P.filter(q=>Math.abs(X[q]-X[P[j]])<=.5*u),lv=T.reduce((a,q)=>a+X[q],0)/T.length;if(lv<c)continue;const two=T.length>1;if(!b||two&&b.n<2||two===b.n>1&&lv<b.v-.01*u)b={v:lv,n:T.length,t:K[T[0]].t}}
+if(!b){let m=0;for(let i=1;i<n;i++)if(X[i]>=X[m])m=i;b={v:X[m],n:1,t:K[m].t}}return{p:b.v*s,n:b.n,t:b.t}};
+// what the finished minutes say about one line. x = how far the last one closed past it, in normal candles (minus = still on the inside)
+const lineSt=(R,p,s,u)=>{const hit=R.some(x=>((s>0?x.h:x.l)-p)*s>=0);if(!R.length)return{st:"no",x:null};const x=(R[R.length-1].c-p)*s/u;return{st:!hit?"no":x>=.7?"broke":x<=-.5?"held":"mid",x}};
+// all of it. q = 15m candles, k = 1m candles, T = when the round started, now = Coinbase's clock. Lines are fixed when the round starts; a ceiling or floor is only swapped once a minute closes clean through it
+const roundRead=(q,k,T,now)=>{const Q=q.filter(x=>x.t<T).slice(-96),B=k.filter(x=>x.t<T).slice(-60),R=k.filter(x=>x.t>=T&&x.t+60<=now);if(B.length<30||!B.length||T-B[B.length-1].t>300)return null;const u=avgH(B.slice(-20));if(!(u>0))return null;
+const h=Q.length&&T-Q[Q.length-1].t<=1800?hl15(Q):null,o={T,u,m:R.length,hi:h?h.hi:null,lo:h?h.lo:null,dh:h?h.dh:0,dl:h?h.dl:0,ev:null};if(h){o.hs=lineSt(R,h.hi,1,u);o.ls=lineSt(R,h.lo,-1,u)}
+for(const [id,s] of [["ce",1],["fl",-1]]){let L=turnAt(B,s,u),a=0;for(let i=0;i<R.length;i++)if((R[i].c-L.p)*s/u>=.7){o.ev=!o.ev||o.ev.at<=R[i].t+60?{id,p:L.p,n:L.n,t:L.t,at:R[i].t+60}:o.ev;L=turnAt(B.concat(R.slice(0,i+1)).slice(-60),s,u);a=i+1}o[id]=L;o[id].s=lineSt(R.slice(a),L.p,s,u)}
+const z=R.slice(0,7),w=z.reduce((a,x)=>a+x.h-x.l,0);o.sm=z.length;o.ef=w>0?Math.abs(z[z.length-1].c-z[0].o)/w:null;o.start=z.length<3?"early":o.ef==null||o.ef<=.25?"chop":o.ef>.5?"straight":"mixed";return o};
+const wayOf=k=>{const n=k.length;if(n<20)return null;const u=avgH(k.slice(-20)),m=k[n-1].c-k[n-5].c;return !(u>0)?null:m>u?1:m<-u?-1:0};

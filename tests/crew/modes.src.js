@@ -3,6 +3,7 @@
 const MD_ALL = {
   str: ["Strict", "Oshi's own calls, filtered. It buys only when the real price is 60-90¢ and has climbed 5¢ or more since the minute before her call. It cashes out at 90¢ or better."],
   evr: ["Every call", "The same thing with no filter, so you can see if Strict is really helping."],
+  stt: ["📏 Straight start", "15-minute rounds. If the first 5 minutes go in a straight line instead of chopping, it buys the side in front and holds. Choppy start? It stays out."],
   net: ["🕸 Network", "Hourly markets like \"BTC above $45,000\". Buys the side that's already ahead at 83-91¢, with 15 to 45 minutes left, and holds."],
   dip: ["🪂 Dip buys", "Same hourly markets. When a side that was 85¢ or more drops to 55-75¢, it buys the dip and holds."],
   sig: ["📐 Chart signals", "15-minute rounds. Waits for a double bottom or double top on the 1-minute candles, then buys the breakout under 80¢."],
@@ -58,6 +59,10 @@ async function modeRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => n
       if (A) { const p = k[k.length - 1].c, r = (n) => p / k[k.length - 1 - n].c - 1, d = Math.sign(r(5)), db = await cached("db", 45000, 60000, async () => shape(await bot(env, "/api/db"))), l = db.last[c] || {}, tg = l.tk === q.ticker && l.target ? l.target : d && Math.sign(r(15)) === d && Math.abs(r(15)) > 0.001 ? +(await jget(`${KA}/markets/${q.ticker}`)).market?.floor_strike || null : null; // her note can be a few minutes old, so ask Kalshi for the target when it's needed
         if (d && tg && Math.sign(r(15)) === d && Math.abs(r(15)) > 0.001 && Math.sign(p - tg) === d) { const P = pressure((await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/trades?limit=1000`)).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size, x.side === "sell"]), Date.now() / 1000); if (P && (d > 0 ? P.buy >= 60 : P.buy <= 40)) want.push({ id: "ada", c, tk: q.ticker, cl, sd: d > 0 ? "UP" : "DOWN", lo: 40, hi: 80 }); } }
     } catch (e) { note(e); } }));
+  // Straight start: the first 5 finished minutes got more than half as far as they walked. Decided only in the sixth minute, same as the past test
+  { const T0 = cl - 900, mn = Math.floor(T.now() / 60) * 60; if (mn === T0 + 300) await Promise.all(COINS.map(async (c) => { if (bought("stt", c, cl)) return;
+    try { let k = await tk1(c, 60, 3000); if (!k.some((x) => x.t === mn - 60)) { await T.sleep(5000); k = await tk1(c, 60, 3000); } const z = k.filter((x) => x.t >= T0 && x.t < mn), b = k.find((x) => x.t === T0 - 60); if (z.length !== 5 || !b) return; const w = z.reduce((a, x) => a + x.h - x.l, 0), p = z[4].c, tg = (b.o + b.h + b.l + b.c) / 4; if (!(w > 0) || !(Math.abs(p - z[0].o) / w > 0.5) || p === tg) return;
+      const b0 = C.get("q" + c)?.v, q = b0 && b0.ticker && Math.abs(b0.closeAt - cl) < 2 ? b0 : await cached("q" + c, 900, 3000, () => bot(env, "/api/q?coin=" + c)); if (!q.ticker || Math.abs(q.closeAt - cl) > 2) return; want.push({ id: "stt", c, tk: q.ticker, cl, sd: p > tg ? "UP" : "DOWN", lo: 4, hi: 96 }); } catch (e) { note(e); } })); }
   await enter(want);
   const now = T.now(), due = [...new Set(Object.values(s.open).filter((t) => t.cl + 30 < now).map((t) => t.tk))].slice(0, 12);
   await Promise.all(due.map(async (tk) => { try { const r = (await jget(`${KA}/markets/${tk}`)).market?.result; for (const k in s.open) { const t = s.open[k]; if (t.tk !== tk) continue; if (r === "yes" || r === "no") { s.done[k] = { s: t.s, c: t.c, sd: t.sd, a: t.a, f: t.f, x: null, w: (t.sd === "UP") === (r === "yes") ? 1 : 0, d: dayOf(t.cl), cl: t.cl, ...(t.k ? { k: t.k } : {}) }; delete s.open[k]; } else if (now - t.cl > 86400) delete s.open[k]; } } catch (e) { note(e); } }));
