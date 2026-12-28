@@ -50,3 +50,29 @@ table{width:100%;border-collapse:separate;border-spacing:2px;font-size:13.5px;ta
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 .g3.g4{grid-template-columns:repeat(4,1fr)}
+
+/* the round's clock on every coin: a ring that empties, gold in the last minute */
+.tmr{display:inline-flex;align-items:center;gap:7px;flex:none;font-size:18px;font-weight:700;line-height:1;letter-spacing:-.01em;font-variant-numeric:tabular-nums}.tmr i{width:18px;height:18px;border-radius:50%;background:conic-gradient(#3B82F6 calc(var(--p)*360deg),#24324A 0);-webkit-mask:radial-gradient(circle,transparent 5.5px,#000 6px);mask:radial-gradient(circle,transparent 5.5px,#000 6px)}.tmr.hot{color:var(--amb)}.tmr.hot i{background:conic-gradient(var(--amb) calc(var(--p)*360deg),#4A3D1C 0)}
+@media(hover:hover) and (pointer:fine){button:not(:disabled):hover{filter:brightness(1.18)}nav button:not(.on):hover{color:var(--t);filter:none}}
+/* ---- laptop: menu down the side, everything uses the room ---- */
+@media(min-width:1000px){
+#app{flex-direction:row}
+nav{order:-1;flex-direction:column;justify-content:flex-start;gap:6px;width:92px;padding:14px 8px;border-top:0;border-right:1px solid var(--line)}nav button{max-width:none;min-height:64px;border-radius:12px;font-size:12.5px}nav button.on{background:#14284F}
+#sc{padding:0 24px 28px;scrollbar-width:thin;scrollbar-color:#2A3850 transparent}#logo{left:24px}#v{max-width:1640px;margin:0 auto}
+.say div{font-size:22px}.seg{max-width:640px}.c2 .seg{max-width:none}.cgr .spark{width:40%}.g3.g4{max-width:none;grid-template-columns:repeat(8,1fr)}
+.c2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}.c2>div>h2:first-child{margin-top:4px}
+.cgr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}.cgr .card{margin:0}.g3c{grid-template-columns:repeat(3,minmax(0,1fr))}.cl2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+body[data-tab=live] .c2{grid-template-columns:minmax(0,1fr) 370px}
+body[data-tab=alerts] #v>.card,body[data-tab=alerts] #v>p{max-width:640px}
+/* prices never freeze because a word got highlighted by the mouse */
+body:not([data-tab=learn]):not([data-tab=record]) #v{-webkit-user-select:none;user-select:none}
+/* the chart fills the window and stays put; the cards beside it scroll */
+body[data-tab=chart] #sc{overflow:hidden;padding-bottom:0}body[data-tab=chart] #v{max-width:none;height:100%;display:flex;flex-direction:column}
+#cg{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px}#cl{min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;padding-bottom:12px}#cl::-webkit-scrollbar{display:none}
+#cr{display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;padding:0 6px 24px 0;scrollbar-width:thin;scrollbar-color:#2A3850 transparent}#cr>div{flex:none}#rdc{order:1}#th{order:2}#sx{order:3}#ci{order:4}#shp{order:5}
+#ofr{width:100%;margin:0}
+}
+@media(min-width:1000px) and (max-width:1240px){.g3c{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-tab=live] .c2{grid-template-columns:minmax(0,1fr) 300px!important}#cg{grid-template-columns:minmax(0,1fr) 300px!important}#cr .tug>*{font-size:14px}.bal .amt{font-size:29px}.g4 b{font-size:14px}.g4{gap:5px}}
+@media(min-width:1000px) and (max-width:1300px){#cg{grid-template-columns:minmax(0,1fr) 330px;gap:14px}body[data-tab=live] .c2{grid-template-columns:minmax(0,1fr) 330px}.g3c .tug>*{font-size:13.5px}nav{width:80px}#sc{padding-left:18px;padding-right:18px}#logo{left:18px}}
+@media(min-width:1000px) and (max-height:720px){.top{min-height:50px}#logo{top:5px}body[data-tab=chart] .rb{margin-bottom:10px}}
+@media(min-width:1750px){body[data-tab=live] .c2{grid-template-columns:minmax(0,1fr) 440px}#cg{grid-template-columns:minmax(0,1fr) 440px}}

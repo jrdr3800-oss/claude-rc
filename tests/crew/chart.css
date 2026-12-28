@@ -1,4 +1,4 @@
-html,body{background:#060A12!important;margin:0!important;padding:0!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
+html,body{background:#060A12!important;margin:0!important;padding:0!important;max-width:none!important;min-height:0!important;overflow-x:hidden}body::before,body::after{display:none!important}
 body>*:not(#trade),#trade>*:not(.deck),.deck>*:not(#rail):not(#hero),#cashbar{display:none!important}#trade{display:block!important;padding:0!important;margin:0!important;max-width:none!important}#trade .deck{padding:0!important;margin:0!important;gap:8px!important}
 #rail,#hero,#rail *,#hero *{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,Roboto,sans-serif!important;text-shadow:none!important}
 #rail{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:5px!important;overflow:visible!important;margin:0 0 8px!important;padding:0!important}
@@ -20,3 +20,15 @@ html body #hero#hero .hero-ctl .seg button.on{background:#2563EB!important;color
 #ovChip{position:static!important;max-width:none!important;margin:8px 10px 0!important;padding:8px 12px!important;border:1px solid #2C4675!important;border-radius:10px!important;background:#101C33!important;box-shadow:none!important;font-size:13px!important;font-weight:600!important}#cdn{margin-left:auto;margin-right:10px;font-size:12.5px;font-weight:600;color:#F2F6FD;font-variant-numeric:tabular-nums}
 #heroK{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cdn,#wn{white-space:nowrap;flex:none}
 @media(max-width:340px){#rail .tile{padding:7px 0!important}#rail .tile .t-p{font-size:10.5px!important;letter-spacing:-.05em!important}#rail .tile .t-d{font-size:9.5px!important}}
+
+/* the round's clock on every coin button, with a thin bar along the bottom that runs out */
+#rail .tile{position:relative!important;overflow:hidden!important;padding-bottom:9px!important}#rail .t-c{font-size:13px;font-weight:700;line-height:1.25;margin-top:3px;color:#F2F6FD;font-variant-numeric:tabular-nums}#rail .t-c::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:#3B82F6;transform-origin:0 0;transform:scaleX(var(--p,1))}#rail .t-c.hot{color:#FFC94A}#rail .t-c.hot::after{background:#FFC94A}
+#rail,#hero{-webkit-user-select:none;user-select:none}
+@media(hover:hover) and (pointer:fine){#rail .tile:not(.on):hover{border-color:#3A4C6B!important;background:#131D2D!important}}
+html.lap body #hero #heroChart #tv{height:var(--tvh,400px)!important}
+/* laptop: one row of coins, one row of buttons, and the candles get the rest (the page around this frame says how tall) */
+@media(min-width:640px){#rail{grid-template-columns:repeat(10,minmax(0,1fr))!important}html.lap body #hero .hero-ctl{grid-template-columns:minmax(0,1fr) 260px!important}}
+html.lap #hero{position:relative}html.lap body #hero .hero-h{position:absolute!important;top:12px;right:0;z-index:2}html.lap body #heroK{display:none!important}html.lap body #hero .hero-ctl{grid-template-columns:minmax(0,1fr) 230px!important}
+@media(max-width:639px){html.lap #rail .t-d{display:none!important}}
+@media(min-width:640px){html body #hero #heroTop .price>div:first-child{display:flex!important;align-items:baseline;gap:14px}html body #hero .hero-ctl .seg button{min-height:38px!important}}
+@media(min-width:1000px){#rail .tile .t-p{font-size:13px!important}#rail .tile .t-d{font-size:12px!important}#rail .t-c{font-size:14.5px}}
