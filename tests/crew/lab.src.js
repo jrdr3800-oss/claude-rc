@@ -59,6 +59,8 @@ function board(s) {
   return R;
 }
 const jget = async (u) => { const r = await fetch(u, { headers: { accept: "application/json", "user-agent": "paper-lab" }, ...lim(5000) }); if (!r.ok) { try { await r.body?.cancel(); } catch (e) {} throw new Error(new URL(u).hostname.split(".").slice(-2)[0] + " " + r.status); } return r.json(); };
+// Coinbase keeps handing out the same copy of its plain candle list for up to 5 minutes. Asking for an exact time range that ends right now always gets fresh ones
+const cbu = (c, g) => { const n = Math.floor(Date.now() / 1000), z = (t) => new Date(t * 1000).toISOString().slice(0, 19) + "Z"; return `https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=${g}&start=${z(n - 298 * g)}&end=${z(n)}`; };
 const book = async (tk) => { const o = (await jget(`${KA}/markets/${tk}/orderbook`)).orderbook_fp || {}, top = (l) => (l || []).reduce((m, x) => { const p = Math.round(+x[0] * 1000) / 10; return +x[1] >= 1 && p > m ? p : m; }, 0), y = top(o.yes_dollars), n = top(o.no_dollars); return { ya: n ? Math.round((100 - n) * 10) / 10 : null, na: y ? Math.round((100 - y) * 10) / 10 : null, yb: y || null, nb: n || null }; };
 const spots = async (l) => { const o = {}; await Promise.all(l.map(async (c) => { try { const p = +(await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/ticker`)).price; if (p > 0) o[c] = p; } catch (e) {} }));
   const miss = l.filter((c) => !o[c]); if (miss.length) try { const r = Object.entries((await jget("https://api.kraken.com/0/public/Ticker?pair=" + miss.map((c) => KR[c] + "USD").join(","))).result || {}); for (const c of miss) { const h = r.find(([k]) => k.includes(KR[c])); if (h) o[c] = (+h[1].a[0] + +h[1].b[0]) / 2; } } catch (e) {} return o; };
@@ -67,14 +69,14 @@ async function labCoins() {
   const sp = await cached("labs", 3000, 9000, () => spots(LK)).catch(() => ({})), now = Date.now() / 1000;
   return Object.fromEntries(await Promise.all(LK.map(async (c) => { const w = Math.floor(now / 900), o = { ticker: null, closeAt: null, yes: null, no: null, spot: sp[c] ?? null, target: null, why: null, lab: 1 }; if (c === "GOLD") o.est = 1; o.raw = o.spot;
     try { const m = await cached("labm" + c + w, 60000, 900000, async () => { const x = ((await jget(`${KA}/markets?series_ticker=KX${c}15M&status=open&limit=3`)).markets || []).find((y) => Date.parse(y.close_time) / 1000 === (w + 1) * 900 && +y.floor_strike > 0); if (!x) throw new Error("no market yet"); return { tk: x.ticker, cl: (w + 1) * 900, K: +x.floor_strike }; });
-      if (c === "GOLD" && o.spot) { const b0 = await cached("labg" + w, 900000, 900000, async () => { const k = (await jget("https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=60")).filter((y) => y[0] + 60 <= w * 900 && y[0] + 60 > w * 900 - 720).sort((y, z) => z[0] - y[0])[0]; if (!k) throw new Error("no gold price"); return k[4]; }).catch(() => null); for (const k of C.keys()) if (k.startsWith("labg") && k !== "labg" + w) C.delete(k); o.b0 = b0; o.spot = b0 ? o.spot + m.K - b0 : null; } else if (c === "GOLD") o.spot = null;
+      if (c === "GOLD" && o.spot) { const b0 = await cached("labg" + w, 900000, 900000, async () => { const k = (await jget(cbu("GOLD", 60))).filter((y) => y[0] + 60 <= w * 900 && y[0] + 60 > w * 900 - 720).sort((y, z) => z[0] - y[0])[0]; if (!k) throw new Error("no gold price"); return k[4]; }).catch(() => null); for (const k of C.keys()) if (k.startsWith("labg") && k !== "labg" + w) C.delete(k); o.b0 = b0; o.spot = b0 ? o.spot + m.K - b0 : null; } else if (c === "GOLD") o.spot = null;
       for (const k of C.keys()) if (k.startsWith("labm" + c) && k !== "labm" + c + w) C.delete(k);
       const b = await cached("labb" + m.tk, 2500, 6000, () => book(m.tk)).catch(() => null); for (const k of C.keys()) if (k.startsWith("labbKX" + c) && k !== "labb" + m.tk) C.delete(k);
       Object.assign(o, { ticker: m.tk, closeAt: m.cl, target: m.K, yes: b?.ya == null ? null : Math.ceil(b.ya), no: b?.na == null ? null : Math.ceil(b.na) }); } catch (e) {}
     return [c, o]; })));
 }
 // the same four answers Oshi gives her chart, for the new coins (public prices only)
-const cbk = (c, g, ms, keep) => cached("lc" + c + g, ms, keep, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=${g}`)).slice(0, 300).reverse().map(([t, l, h, o, x, v]) => ({ t, o, h, l, c: x, v })));
+const cbk = (c, g, ms, keep) => cached("lc" + c + g, ms, keep, async () => (await jget(cbu(c, g))).slice(0, 300).reverse().map(([t, l, h, o, x, v]) => ({ t, o, h, l, c: x, v })));
 async function labChart(u) {
   const p = u.pathname, c = u.searchParams.get("coin"); if (!LK.includes(c)) return null;
   if (p === "/api/candles") { const g = u.searchParams.get("g"); return ["300", "900", "3600"].includes(g) ? cbk(c, g, 5000, 60000) : null; }
@@ -91,7 +93,7 @@ async function labRun(env, T = { now: () => Date.now() / 1000, sleep: (ms) => ne
   const read = async () => join(parse(await kv.get("s0")), parse(await kv.get("s1")));
   let s = join(await read(), MEM); if (!s.since) s.since = t0; let fail = null; const note = (e) => { fail = String(e.message || e).slice(0, 80); };
   const out = new Set(board(s).filter((r) => r.st === "out").map((r) => r.id + "|" + r.c)), hist = {}, mk = {}, st = {};
-  await Promise.all([...LK, "BTC"].map(async (c) => { try { hist[c] = new Map((await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=60`)).map((k) => [k[0] + 60, k[4]])); } catch (e) { note(e); } }));
+  await Promise.all([...LK, "BTC"].map(async (c) => { try { hist[c] = new Map((await jget(cbu(c, 60))).map((k) => [k[0] + 60, k[4]])); } catch (e) { note(e); } }));
   const P = (c, t) => { for (let i = 0; i < (c === "GOLD" ? 12 : 4); i++) { const v = hist[c]?.get(t - 60 * i); if (v) return v; } return null; };
   const vol = (c, m) => { let q = 0, k = 0, p = null; for (let i = 0; i <= 45; i++) { const v = P(c, m - 60 * i); if (v && p) { q += Math.log(p / v) ** 2; k++; } p = v || p; } return k > 20 && q > 0 ? Math.sqrt(q / k) : null; };
   const ret = (c, S, m, n, sg) => { const v = P(c, m - 60 * n); return v && sg ? Math.log(S / v) / (sg * Math.sqrt(n)) : 0; };

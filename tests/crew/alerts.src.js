@@ -137,7 +137,7 @@ function pressure(T, now) {   // Coinbase marks the side that was waiting: "sell
   return null;
 }
 async function structView(c) {
-  const kk = (g, ms) => cached("sk" + c + g, ms, 600000, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=${g}`)).map(([t, l, h, o, x]) => ({ t, l, h, o, c: x })).sort((a, b) => a.t - b.t)).catch(() => null);
+  const kk = (g, ms) => cached("sk" + c + g, ms, 600000, async () => (await jget(cbu(c, g))).map(([t, l, h, o, x]) => ({ t, l, h, o, c: x })).sort((a, b) => a.t - b.t)).catch(() => null);
   const [d, h, q, f, m, T] = await Promise.all([kk(86400, 600000), kk(3600, 60000), kk(900, 30000), kk(300, 20000), kk(60, 8000), cached("sp" + c, 4000, 30000, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/trades?limit=1000`)).map((x) => [Date.parse(x.time) / 1000, +x.price, +x.size, x.side === "sell"])).catch(() => null)]);
   return { coin: c, rows: [["Day", d], ["4H", h && join4h(h)], ["1H", h], ["15M", q], ["5M", f], ["1M", m]].map(([n, k]) => [n, ...((k && structure(k)) || ["No data", 0])]), press: T && pressure(T, Date.now() / 1000), last8: q ? q.filter((x) => x.t + 900 <= Date.now() / 1000).slice(-8).map((x) => (x.c >= x.o ? 1 : -1)) : null };
 }

@@ -1,5 +1,5 @@
 // ---- the Terminal: what the market is doing right now. Coinbase's public candles and trades, one coin at a time. It describes, it doesn't predict
-const tk1 = (c, g, ms) => cached("sk" + c + g, ms, 600000, async () => (await jget(`https://api.exchange.coinbase.com/products/${CB(c)}-USD/candles?granularity=${g}`)).map(([t, l, h, o, x, v]) => ({ t, l, h, o, c: x, v })).sort((a, b) => a.t - b.t));
+const tk1 = (c, g, ms) => cached("sk" + c + g, ms, 600000, async () => (await jget(cbu(c, g))).map(([t, l, h, o, x, v]) => ({ t, l, h, o, c: x, v })).sort((a, b) => a.t - b.t));
 function rsi14(c) { if (c.length < 40) return null; let g = 0, l = 0; for (let i = 1; i < c.length; i++) { const d = c[i] - c[i - 1], u = Math.max(d, 0), n = Math.max(-d, 0); if (i <= 14) { g += u / 14; l += n / 14; } else { g = (g * 13 + u) / 14; l = (l * 13 + n) / 14; } } return g + l > 0 ? Math.round(100 * g / (g + l)) : 50; }
 // how much it moves now (last hour of 5-minute candles) against its own normal
 function moodOf(k) { const r = k.map((x) => (x.h - x.l) / x.c * 100); if (r.length < 60) return null; const now = r.slice(-12).reduce((a, x) => a + x, 0) / 12, m = [...r].sort((a, b) => a - b)[Math.floor(r.length / 2)]; if (!(m > 0)) return null; const x = now / m; return { x: Math.round(x * 10) / 10, m: x < 0.95 ? "calm" : x > 1.25 ? "wild" : "normal" }; }
