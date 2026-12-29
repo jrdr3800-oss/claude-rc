@@ -1,0 +1,5 @@
+// node --import ./botpage.mjs <test>.mjs ...   Oshi's public page has her new look, but the crew's app asks for it as "https://bot/" and gets the page its chart is built on.
+// The tests read the live site over the internet, so this hands them that same page (from the newest Oshi file). Everything else stays live
+import fs from "fs";const f=fs.readFileSync(new URL("../../"+(process.env.OSHI_FILE||"Oshi 6.4.0.js"),import.meta.url),"utf8"),T=new URL(`./_bot${process.pid}.mjs`,import.meta.url);fs.writeFileSync(T,f);
+const W=(await import(T.href)).default;fs.unlinkSync(T);const env={OSHI:{get:async()=>null,put:async()=>{},list:async()=>({keys:[]}),delete:async()=>{}}},F=globalThis.fetch,page=await(await W.fetch(new Request("https://bot/"),env,{waitUntil(){}})).text();
+globalThis.fetch=async(u,o)=>{const s=String((u&&u.url)||u);return /^https:\/\/(eth|oshi)\.ypcslat\.workers\.dev\/(\?[^/]*)?$/.test(s)?new Response(page,{status:200,headers:{"content-type":"text/html; charset=utf-8"}}):F(u,o)};
