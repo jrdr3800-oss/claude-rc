@@ -1866,7 +1866,7 @@ export default {
       }
       if (url.pathname === "/lib/lwc.js") return Response.redirect(LWC_CDN, 302);
       const classic = url.searchParams.get("look") === "classic";
-      const old = classic || url.searchParams.get("look") === "old"; if (old && !classic && !PAGE_MOB) PAGE_MOB = mobLook(PAGE);
+      const old = classic || url.searchParams.get("look") === "old" || url.hostname === "bot"; /* the crew app and Arena 2 build their chart from this page over their own link (https://bot/): they keep getting the page they were made for */ if (old && !classic && !PAGE_MOB) PAGE_MOB = mobLook(PAGE);
       if (!old && !PAGE_64) PAGE_64 = page64();
       return new Response(classic ? PAGE : old ? PAGE_MOB : PAGE_64, { headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" } });
     } catch (e) {
