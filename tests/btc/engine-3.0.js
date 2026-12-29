@@ -344,6 +344,14 @@ async function discover(S, sr, now) {
   S.u[sr.s] = { t: now, ev: ms[0].event_ticker, close: c0 / 1000, mk: live.map(({ m }) => ({ tk: m.ticker, type: m.strike_type, lo: m.floor_strike != null ? +m.floor_strike : null, hi: m.cap_strike != null ? +m.cap_strike : null, sub: m.yes_sub_title || "" })) };
 }
 
+// 3.0: Kalshi settles on its own coin price, which runs a little off Coinbase's (XRP most). What it was before each of the last 8 rounds: Kalshi's
+// target against Coinbase's average in that same minute. The middle one is added. Tested on 760 rounds a coin: clearly a better chance on XRP, a touch on BTC and SOL, no change on ETH
+function gapSeen(S, c, w) {
+  const G = (S.gap = S.gap || {})[c] = (S.gap || {})[c] || [], open = w.close - 900;
+  if (w.lo > 0 && !G.some((x) => x[0] === open)) { const p = (S.px[c] || []).filter((x) => x[0] >= open - 60 && x[0] <= open); if (p.length >= 3) { const g = w.lo - p.reduce((a, x) => a + x[1], 0) / p.length; if (Math.abs(g) < w.lo * 0.002) { G.push([open, g]); if (G.length > 8) G.shift(); } } }
+  const a = G.filter((x) => open - x[0] <= 21600).map((x) => x[1]).sort((x, y) => x - y), h = a.length >> 1;
+  return a.length < 3 ? 0 : a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
+}
 // one look at every market
 async function look(S) {
   let now = Date.now() / 1000, ch = false;
@@ -399,7 +407,7 @@ async function look(S) {
   for (const w of watch) {
     const m = q[w.tk]; if (!m) continue;
     const coin = w.sr.coin, kind = w.sr.kind, left = w.close - now, stake = S.cs[coin].stake, ya = up1(100 - m.n[0][0]), yb = dn1(m.y[0][0]), na = up1(100 - m.y[0][0]), nb = dn1(m.n[0][0]), tk = w.tk;
-    const pu = spot[coin] && S.vol[coin] ? model(spot[coin], S.vol[coin].v, w, left) : null;
+    const pu = spot[coin] && S.vol[coin] ? model(spot[coin] + gapSeen(S, coin, w), S.vol[coin].v, w, left) : null;
     S.rd[coin] = { tk, lo: w.lo, open: w.close - 900, close: w.close, ya, yb, na, nb, pu: pu == null ? null : Math.round(pu * 100), spot: spot[coin], t: Math.round(now) };   // the coin tab's live round
     for (const id of held[tk] || []) { const M = S.m[id], o = M.open.find((x) => x.tk === tk);
       const b = o ? dn1(sellAt(m, o.side, o.n)) : null, how = b == null ? null : exitOf(R[id], o, b, b, left, now, pu); if (how) EX.push({ M, o, how, tk }); }   // the bid for all of its contracts, not just the first

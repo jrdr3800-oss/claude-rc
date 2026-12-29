@@ -120,6 +120,17 @@ export const LOOK3 = [
   const EX = [], BUY = [];
   // 5) every fighter on every strike
 `],
+['const pu = spot[coin] && S.vol[coin] ? model(spot[coin], S.vol[coin].v, w, left) : null;', 'const pu = spot[coin] && S.vol[coin] ? model(spot[coin] + gapSeen(S, coin, w), S.vol[coin].v, w, left) : null;'],
+['// one look at every market\n', `// 3.0: Kalshi settles on its own coin price, which runs a little off Coinbase's (XRP most). What it was before each of the last 8 rounds: Kalshi's
+// target against Coinbase's average in that same minute. The middle one is added. Tested on 760 rounds a coin: clearly a better chance on XRP, a touch on BTC and SOL, no change on ETH
+function gapSeen(S, c, w) {
+  const G = (S.gap = S.gap || {})[c] = (S.gap || {})[c] || [], open = w.close - 900;
+  if (w.lo > 0 && !G.some((x) => x[0] === open)) { const p = (S.px[c] || []).filter((x) => x[0] >= open - 60 && x[0] <= open); if (p.length >= 3) { const g = w.lo - p.reduce((a, x) => a + x[1], 0) / p.length; if (Math.abs(g) < w.lo * 0.002) { G.push([open, g]); if (G.length > 8) G.shift(); } } }
+  const a = G.filter((x) => open - x[0] <= 21600).map((x) => x[1]).sort((x, y) => x - y), h = a.length >> 1;
+  return a.length < 3 ? 0 : a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
+}
+// one look at every market
+`],
 ['const coin = w.sr.coin, kind = w.sr.kind, left = w.close - now, ya = cnt(m.yes_ask_dollars), yb = cnt(m.yes_bid_dollars), na = cnt(m.no_ask_dollars), nb = cnt(m.no_bid_dollars), tk = w.tk;', 'const coin = w.sr.coin, kind = w.sr.kind, left = w.close - now, stake = S.cs[coin].stake, ya = up1(100 - m.n[0][0]), yb = dn1(m.y[0][0]), na = up1(100 - m.y[0][0]), nb = dn1(m.n[0][0]), tk = w.tk;'],
 [`      if (o && exitOf(R[id], o, yb, nb, left, now, pu)) { M.open = M.open.filter((x) => x !== o); record(M, o, now); ch = true; } }`, `      const b = o ? dn1(sellAt(m, o.side, o.n)) : null, how = b == null ? null : exitOf(R[id], o, b, b, left, now, pu); if (how) EX.push({ M, o, how, tk }); }   // the bid for all of its contracts, not just the first`],
 ['const sides = [{ side: "YES", ask: ya, fair:', 'const sides = [{ side: "YES", ask: askFor(m, "YES", stake), fair:'],

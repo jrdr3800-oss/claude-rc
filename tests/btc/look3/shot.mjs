@@ -1,0 +1,8 @@
+// node look3/shot.mjs <btc.js> <state.json> <lwc js> <port> <out prefix> <old|raw> tabs...     pictures of the new page. "old": the saved scores as they are, marked as real ones. "raw": a stored arena row as it is
+import fs from "fs";import {start} from "../serve.mjs";import {chromium,openPage,goTab,chartOf} from "../br.mjs";
+const [,,F,SF,LWC,PORT,OUT,KIND,...T]=process.argv,o={cron:process.env.CRON==="1"},W=+(process.env.W||390),H=+(process.env.H||844),R=+(process.env.R||1);
+const {seed}=await import("../seed.mjs");if(KIND==="raw")o.rows=[["arena15",fs.readFileSync(SF,"utf8")]];else{o.rows=[];}
+const s=await start(F,+PORT,KIND==="raw"?process.env.OLD:SF,"4711",o);if(KIND!=="raw"){const x=JSON.parse(s.db.rows.get("arena15"));x.real=1;x.fills=952391;x.miss=81240;s.db.rows.set("arena15",JSON.stringify(x))}else{const x=JSON.parse(s.db.rows.get("arena15"));x.beat=Date.now()/1000;s.db.rows.set("arena15",JSON.stringify(x))}
+const br=await chromium.launch(),er=[],csp=[],p=await openPage(br,"http://localhost:"+PORT+"/",{w:W,h:H,dsf:R,lwc:LWC,er,csp});await new Promise(r=>setTimeout(r,6000));
+for(const t of T){const [n,full]=t.split("+");if(n==="chart"){await chartOf(p);await new Promise(r=>setTimeout(r,6000))}else if(n!=="live")await goTab(p,n);else await p.click("nav [data-t=live]");await new Promise(r=>setTimeout(r,2500));if(full&&W<1000){const h=await p.evaluate(()=>document.querySelector("#sc").scrollHeight);await p.setViewportSize({width:W,height:Math.min(6000,h+100)});await new Promise(r=>setTimeout(r,1500))}await p.screenshot({path:`${OUT}-${n}${full?"F":""}.png`});if(full)await p.setViewportSize({width:W,height:H})}
+console.log("errors",er.slice(0,4),csp.slice(0,3));await br.close();s.stop();process.exit(0);

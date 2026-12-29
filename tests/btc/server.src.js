@@ -38,19 +38,22 @@ async function quick() { const Q = await quotes(), q = {}; for (const c in Q) q[
 async function bot(env, path) { const u = new URL("https://x" + path), c = u.searchParams.get("coin"); if (u.pathname === "/api/q") { const q = (await quotes())[c]; if (!q) throw new Error("no market"); return q; } throw new Error("not here"); }
 const spot1 = (c) => cached("s" + c, 2500, 8000, async () => { const p = +(await jget(`https://api.exchange.coinbase.com/products/${c}-USD/ticker`)).price; if (!(p > 0)) throw new Error("no price"); return p; });
 async function live(env) {
-  const [Q, ...sp] = await Promise.all([quotes().catch(() => ({})), ...COINS.map((c) => spot1(c).catch(() => null))]), now = Date.now() / 1000, coins = {};
-  COINS.forEach((c, i) => { const q = Q[c] || {}; coins[c] = { ticker: q.ticker || null, closeAt: q.closeAt || null, yes: q.yes ?? null, no: q.no ?? null, spot: sp[i], target: q.target ?? null, why: null, whyAt: 0 }; });
+  const gaps = Promise.all(COINS.map((c) => cached("bs" + c, 9000, 120000, () => gapOf(c)).catch(() => null))), [Q, ...sp] = await Promise.all([quotes().catch(() => ({})), ...COINS.map((c) => spot1(c).catch(() => null))]), now = Date.now() / 1000, coins = {}, bs = (await Promise.race([gaps, new Promise((r) => setTimeout(r, 700, null))])) || COINS.map((c) => (C.get("bs" + c) || {}).v ?? null);
+  COINS.forEach((c, i) => { const q = Q[c] || {}; coins[c] = { ...(bs[i] == null ? {} : { bs: bs[i] }), ticker: q.ticker || null, closeAt: q.closeAt || null, yes: q.yes ?? null, no: q.no ?? null, spot: sp[i], target: q.target ?? null, why: null, whyAt: 0 }; });
   const soft = (p, ms, z) => Promise.race([p, new Promise((r) => setTimeout(r, ms, z))]).catch(() => z), [arena2, whales, mood] = await Promise.all([soft(arView(env, now, AR2), 2500, { err: 1 }), soft(whView(env), 2000, null), soft(cached("mood", 20000, 120000, moods), 1200, {})]);
   return { build: BUILD, now, think: {}, mood, today: null, arena: null, arena2, whales, engine: "running", coins, open: [], trades: [], stats: null };
 }
 // ---- the chart's data: the same answers Oshi's chart gets from her own Worker
 const PRC = { KR: async (c) => +Object.values((await jget(`https://api.kraken.com/0/public/Ticker?pair=${c === "BTC" ? "XBT" : c}USD`)).result)[0].c[0], BS: async (c) => +(await jget(`https://www.bitstamp.net/api/v2/ticker/${c.toLowerCase()}usd/`)).last, GM: async (c) => +(await jget(`https://api.gemini.com/v1/pubticker/${c.toLowerCase()}usd`)).last };
+// how far the price Kalshi settles on runs from Coinbase's: the middle of four exchanges against Coinbase, and the middle of the last minute of that
+const gapAt = (c, price, ox) => { const all = [price, ...ox.filter((x) => x > 0)].sort((a, b) => a - b), mid = all.length >> 1, index = all.length % 2 ? all[mid] : (all[mid - 1] + all[mid]) / 2, t = Date.now(), H = BH[c] = (BH[c] || []).filter((x) => t - x[0] < 60000); H.push([t, index - price]); const a = H.map((x) => x[1]).sort((x, y) => x - y), h = a.length >> 1; return [a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2, all.length]; };
+const exch = (c) => Promise.all(Object.entries(PRC).map(([n, f]) => cached("ex" + n + c, 4000, 20000, () => f(c)).catch(() => null)));
+const gapOf = async (c) => { const [p, ox] = await Promise.all([spot1(c), exch(c)]), [v, n] = gapAt(c, p, ox); if (n < 2) throw new Error("no gap"); return v; };
 async function chState(c) {
-  const [Q, price0, k, ...ox] = await Promise.all([quotes().catch(() => ({})), spot1(c).catch(() => null), tk1(c, 60, 2500).catch(() => null), ...Object.entries(PRC).map(([n, f]) => cached("ex" + n + c, 4000, 20000, () => f(c)).catch(() => null))]);
-  const L = (k || []).slice(-200), cur = Math.floor(Date.now() / 60000) * 60, z = L[L.length - 1], price = price0 || (z && z.c); if (!price) throw new Error("no price"); const all = [price, ...ox.filter((x) => x > 0)].sort((a, b) => a - b), mid = all.length >> 1, index = all.length % 2 ? all[mid] : (all[mid - 1] + all[mid]) / 2, m = Q[c] || {}, t = Date.now();
-  const H = BH[c] = (BH[c] || []).filter((x) => t - x[0] < 60000); H.push([t, index - price]); const a = H.map((x) => x[1]).sort((x, y) => x - y), h = a.length >> 1, basis = a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
+  const [Q, price0, k, ox] = await Promise.all([quotes().catch(() => ({})), spot1(c).catch(() => null), tk1(c, 60, 2500).catch(() => null), exch(c)]);
+  const L = (k || []).slice(-200), cur = Math.floor(Date.now() / 60000) * 60, z = L[L.length - 1], price = price0 || (z && z.c); if (!price) throw new Error("no price"); const m = Q[c] || {}, t = Date.now(), [basis, nx] = gapAt(c, price, ox);
   const w = Math.floor(t / 900000) * 900, o0 = L.find((x) => x.t === w), known = m.target > 0;
-  return { coin: c, price, candles: L.map((x, i) => (i === L.length - 1 && x.t === cur && !x.x ? { ...x, c: price, h: Math.max(x.h, price), l: Math.min(x.l, price), s: 1 } : x)), target: known ? m.target : o0 ? o0.o : price, targetSrc: known ? "kalshi" : "window-open", basis, nx: all.length, ex: { CB: price, KR: ox[0], BS: ox[1], GM: ox[2] }, ticker: m.ticker || "n/a", yes: m.yes ?? null, no: m.no ?? null, yb: m.yb ?? null, nb: m.nb ?? null, closeAt: m.closeAt || w + 900 };
+  return { coin: c, price, candles: L.map((x, i) => (i === L.length - 1 && x.t === cur && !x.x ? { ...x, c: price, h: Math.max(x.h, price), l: Math.min(x.l, price), s: 1 } : x)), target: known ? m.target : o0 ? o0.o : price, targetSrc: known ? "kalshi" : "window-open", basis, nx, ex: { CB: price, KR: ox[0], BS: ox[1], GM: ox[2] }, ticker: m.ticker || "n/a", yes: m.yes ?? null, no: m.no ?? null, yb: m.yb ?? null, nb: m.nb ?? null, closeAt: m.closeAt || w + 900 };
 }
 async function chartData(env, u) {
   const p = u.pathname, c = u.searchParams.get("coin"), g = u.searchParams.get("g"), okC = COINS.includes(c);
@@ -72,7 +75,7 @@ function a2More(s, r) {
   for (const w of s.rows) { const d = r.D.get(w.id); if (d) d.bn = COINS.filter((c) => w.c && w.c[c] && w.c[c].bench).map((c) => [c, String(w.c[c].bench).slice(0, 80)]); }
   for (const c of COINS) { const m = new Map(); for (const [t, k, n, p] of (s.coins[c] || {}).mk || []) { if (!(now - t < 3600)) continue; const q = Math.floor(t / 60) * 60, z = m.get(q + k) || [q, k, 0, 0]; z[2] += n; z[3] = a2r(z[3] + (+p || 0)); m.set(q + k, z); } r.sum.bets[c] = [...m.values()].sort((a, b) => a[0] - b[0]); } // every buy and sell of the last hour, straight from the arena's own chart marks
   r.sp = sp; r.graves = ((s.evo || {}).grave || []).map((g) => [+g.died || 0, +g.tot || 0, +g.n || 0, +g.w || 0]);
-  Object.assign(r.sum, { pin: s.pin ? 1 : 0, runs: +s.runs || 0, err: L.err ? String(L.err).slice(0, 160) : "", stop: now - (+s.beat || 0) > 300 ? Math.round((now - (+s.beat || 0)) / 60) : 0, code: L.fail && L.ready < 4 ? String(L.fail.code || L.fail.msg || "") : "" }); return r;
+  Object.assign(r.sum, { real: s.real ? 1 : 0, pN: +(s.evo || {}).proofN || 150, fills: +s.fills || 0, miss: +s.miss || 0, pin: s.pin ? 1 : 0, runs: +s.runs || 0, err: L.err ? String(L.err).slice(0, 160) : "", stop: now - (+s.beat || 0) > 300 ? Math.round((now - (+s.beat || 0)) / 60) : 0, code: L.fail && L.ready < 4 ? String(L.fail.code || L.fail.msg || "") : "" }); return r;
 }
 // its paper total, written down every 15 minutes, because the arena itself keeps no daily score. A strategy that retires takes its trades out of the arena's totals, so what retired is added back
 const ret = (r, h) => r.graves.filter((g) => g[0] > (h && h.t || Infinity)).reduce((a, g) => [a[0] + g[1], a[1] + g[2], a[2] + g[3]], (h && h.R) || [0, 0, 0]), a2All = (r, h) => { const R = ret(r, h); return [a2r(r.sum.tot + R[0]), r.sum.n + R[1], r.sum.w + R[2]]; };
@@ -104,8 +107,8 @@ async function cron(env0, quick) {
 const PAGE = __PAGE__;
 const CHART = "__CHART__"; // the chart page, zipped so this file stays small
 let CHP = null; const chartHtml = async () => CHP || (CHP = await new Response(new Blob([Uint8Array.from(atob(CHART), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
-const ART = { "/arena2.png": ["image/png", "__ICON2__"], "/a2.woff2": ["font/woff2", "__FONT2__"] }; // the font is Barlow Condensed, SIL Open Font License 1.1, (c) 2017 The Barlow Project Authors
-const SWJ = __SWJ__, MAN = { name: "Oshi Arena 2", short_name: "Arena 2", id: "/", start_url: "/", scope: "/", display: "standalone", background_color: "#0B0705", theme_color: "#0B0705", icons: [{ src: "/arena2.png", sizes: "180x180", type: "image/png" }] };
+const ART = { "/arena2.png": ["image/png", "__ICON3__"], "/a3.woff2": ["font/woff2", "__FONT3__"] }; // the font is Bricolage Grotesque, SIL Open Font License 1.1, (c) 2022 The Bricolage Grotesque Project Authors
+const SWJ = __SWJ__, MAN = { name: "Oshi Arena 2", short_name: "Arena 2", id: "/", start_url: "/", scope: "/", display: "standalone", background_color: "#d9ccff", theme_color: "#d9ccff", icons: [{ src: "/arena2.png", sizes: "180x180", type: "image/png" }] };
 const has = (p) => p === "/" || p === "/oshi-chart" || p === "/sw.js" || p === "/app.webmanifest" || !!ART[p] || p.startsWith("/app/api/");
 async function fetchLook(req, env0) {
   const u = new URL(req.url), p = u.pathname, env = own(env0);
@@ -125,7 +128,7 @@ async function fetchLook(req, env0) {
     if (a === "/api/round") return json(await cached("round", 3000, 15000, roundView));
     if (a === "/api/shapes") return json(await cached("shapes", 3000, 15000, shapeView));
     if (a === "/api/feed") return json({ build: BUILD, candles: CN, round: RN.cl, targets: COINS.map((x) => (RN.m[x] ? RN.m[x].K : null)), bad: RN.bad || null }); // how the outside requests are going, for checks
-    if (a === "/api/sparks") return json(await cached("sparks", 30000, 600000, async () => ({ c: Object.fromEntries((await Promise.all(COINS.map(async (x) => [x, await tk1(x, 60, 25000).then((k) => k.slice(-60).filter((_, i) => i % 2 === 1).map((y) => y.c)).catch(() => null)]))).filter((x) => x[1] && x[1].length > 5)) })));
+    if (a === "/api/sparks") return json(await cached("sparks", 30000, 600000, async () => { const R = (await Promise.all(COINS.map(async (x) => [x, await tk1(x, 60, 25000).then((k) => k.slice(-64)).catch(() => null)]))).filter((x) => x[1] && x[1].length > 11); return { c: Object.fromEntries(R.map(([x, k]) => [x, k.slice(-60).filter((_, i) => i % 2 === 1).map((y) => y.c)])), k: Object.fromEntries(R.map(([x, k]) => [x, five(k)])) }; }));
     if (a === "/api/term") return COINS.includes(c) ? json(await termView(c)) : json({ error: "unknown coin" }, 400);
     if (a === "/api/struct") return COINS.includes(c) ? json(await structView(c)) : json({ error: "unknown coin" }, 400);
     const x = await chartData(env, u); return x ? json(x) : json({ error: "not found" }, 404);
