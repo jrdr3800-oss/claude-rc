@@ -14,7 +14,7 @@ async function cGet(u, again) {
   if (u.includes("kalshi")) { const n = Date.now(), w = Math.max(0, Math.min(4000, KT - n)); KT = n + w + kCost(u) * 6.7; if (w) await sleep(w); }
   const who = u.includes("kalshi") ? "Kalshi" : "Coinbase";
   try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); try { await r.body?.cancel(); } catch (e) {}
-    if (r.status === 429 && (again || 0) < (u.includes("series_ticker") ? 3 : 2)) { await sleep(400 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL = { who, code: r.status }; return null; }
+    if (r.status === 429 && (again || 0) < (u.includes("orderbook") || u.includes("trades") ? 2 : 3)) { await sleep(400 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL = { who, code: r.status }; return null; }
   catch (e) { FAIL = { who, code: 0, msg: String((e && e.message) || e).slice(0, 80) }; return null; }
 }
 const rr2 = (x) => Math.round(x * 100) / 100;
@@ -353,6 +353,20 @@ function gapSeen(S, c, w) {
   const a = G.filter((x) => open - x[0] <= 21600).map((x) => x[1]).sort((x, y) => x - y), h = a.length >> 1;
   return a.length < 3 ? 0 : a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
 }
+// 3.0: the four rounds in one request, by name (they are named after their closing time in New York). It used to be one big request per coin, and Kalshi
+// refused some of them right when a round started. Gives back the coins it couldn't find that way: those are looked up the old way
+const NYT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "2-digit", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const tkAt = (s, cl) => { const p = {}; for (const x of NYT.formatToParts(new Date(cl * 1000))) p[x.type] = x.value; return s + "-" + p.year + p.month.toUpperCase() + p.day + p.hour + p.minute + "-" + p.minute; };
+async function rounds(S, due, now) {
+  const cl = Math.floor(now / 900) * 900 + 900, on = (sr) => { const u = S.u[sr.s]; return u && u.mk && u.mk.length && now < u.close ? u : null; }, T = due.map((sr) => tkAt(sr.s, cl)), left = [];
+  const j = await cGet(KAPI + "/markets?limit=100&tickers=" + T.join(","));
+  due.forEach((sr, i) => { const u = on(sr), m = ((j && j.markets) || []).find((x) => x.ticker === T[i]);
+    if (!j) { if (u) u.t = now - 345; else S.u[sr.s] = { t: now - 300, none: 1, fail: 1, mk: [] }; return; }   // refused: a running round stays, and it asks again on the next look
+    if (m && m.status === "active" && +m.floor_strike > 0 && Date.parse(m.close_time) === cl * 1000 && ["greater", "greater_or_equal"].includes(m.strike_type)) S.u[sr.s] = { t: now, ev: m.event_ticker, close: cl, mk: [{ tk: m.ticker, type: m.strike_type, lo: +m.floor_strike, hi: null, sub: m.yes_sub_title || "" }] };
+    else if (m && m.status === "initialized") { if (!u) S.u[sr.s] = { t: now, none: 1, mk: [] }; }   // named, but not open yet
+    else left.push(sr); });
+  return left;
+}
 // one look at every market
 async function look(S) {
   let now = Date.now() / 1000, ch = false;
@@ -374,10 +388,10 @@ async function look(S) {
   const stale = Object.keys(COINS).filter((c) => !S.vol[c] || now - S.vol[c].t > 600).slice(0, 2);
   await Promise.all(stale.map(async (c) => { const v = await volSec(c); if (v) S.vol[c] = { t: now, v: v.v, h: v.h }; }));
   // 3) re-read one market's strike list per look (new hour, or 6+ min old)
-  const due = SERIES.filter((sr) => { const u = S.u[sr.s]; return !u || (u.close && now > u.close - 30) || now - u.t > (u.none || (u.mk || []).some((m) => m.lo == null && m.hi == null) ? 14 : 360); })   // 15-min rounds: look again for the next round after 15 sec
+  const due = SERIES.filter((sr) => { const u = S.u[sr.s]; return !u || (u.close && now >= u.close) || now - u.t > (u.none || (u.mk || []).some((m) => m.lo == null && m.hi == null) ? 14 : 360); })   // 15-min rounds: look again for the next round after 15 sec
     .sort((a, b) => ((S.u[a.s] || {}).t || 0) - ((S.u[b.s] || {}).t || 0));
-  const urgent = due.filter((sr) => !S.u[sr.s] || (S.u[sr.s].close && now > S.u[sr.s].close - 30)).length;
-  for (const sr of due.slice(0, urgent ? 4 : 1)) await discover(S, sr, now);
+  const urgent = due.filter((sr) => !S.u[sr.s] || !(S.u[sr.s].mk || []).length || now >= S.u[sr.s].close).length;
+  if (due.length) for (const sr of (await rounds(S, due, now)).slice(0, urgent ? 4 : 1)) await discover(S, sr, now);
   // 4) the live rounds
   const watch = [];
   for (const sr of SERIES) { const u = S.u[sr.s]; if (u && u.mk && now < u.close) for (const mk of u.mk) watch.push(Object.assign({ sr, ev: u.ev, close: u.close }, mk)); }

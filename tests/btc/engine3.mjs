@@ -86,7 +86,7 @@ async function load(env) {`],
 ];
 // the look itself: signal and price from the same moment, then the fill
 export const LOOK3 = [
-['if (r.status === 429 && (again || 0) < 2)', 'if (r.status === 429 && (again || 0) < (u.includes("series_ticker") ? 3 : 2))'],
+['if (r.status === 429 && (again || 0) < 2)', 'if (r.status === 429 && (again || 0) < (u.includes("orderbook") || u.includes("trades") ? 2 : 3))'],
 // one refused request used to wipe the round that was still running: nothing on that coin could be bought or sold until Kalshi answered
 ['  if (!j) { S.u[sr.s] = {', '  if (!j) { const u = S.u[sr.s]; if (u && u.mk && u.mk.length && now < u.close) { u.t = now - 345; return; }   // 3.0: the round is still on, so keep it and ask again on the next look\n    S.u[sr.s] = {'],
 ['now - u.t > (u.none ? 15 : 360); })', 'now - u.t > (u.none || (u.mk || []).some((m) => m.lo == null && m.hi == null) ? 14 : 360); })'],
@@ -133,8 +133,25 @@ function gapSeen(S, c, w) {
   const a = G.filter((x) => open - x[0] <= 21600).map((x) => x[1]).sort((x, y) => x - y), h = a.length >> 1;
   return a.length < 3 ? 0 : a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
 }
+// 3.0: the four rounds in one request, by name (they are named after their closing time in New York). It used to be one big request per coin, and Kalshi
+// refused some of them right when a round started. Gives back the coins it couldn't find that way: those are looked up the old way
+const NYT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "2-digit", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const tkAt = (s, cl) => { const p = {}; for (const x of NYT.formatToParts(new Date(cl * 1000))) p[x.type] = x.value; return s + "-" + p.year + p.month.toUpperCase() + p.day + p.hour + p.minute + "-" + p.minute; };
+async function rounds(S, due, now) {
+  const cl = Math.floor(now / 900) * 900 + 900, on = (sr) => { const u = S.u[sr.s]; return u && u.mk && u.mk.length && now < u.close ? u : null; }, T = due.map((sr) => tkAt(sr.s, cl)), left = [];
+  const j = await cGet(KAPI + "/markets?limit=100&tickers=" + T.join(","));
+  due.forEach((sr, i) => { const u = on(sr), m = ((j && j.markets) || []).find((x) => x.ticker === T[i]);
+    if (!j) { if (u) u.t = now - 345; else S.u[sr.s] = { t: now - 300, none: 1, fail: 1, mk: [] }; return; }   // refused: a running round stays, and it asks again on the next look
+    if (m && m.status === "active" && +m.floor_strike > 0 && Date.parse(m.close_time) === cl * 1000 && ["greater", "greater_or_equal"].includes(m.strike_type)) S.u[sr.s] = { t: now, ev: m.event_ticker, close: cl, mk: [{ tk: m.ticker, type: m.strike_type, lo: +m.floor_strike, hi: null, sub: m.yes_sub_title || "" }] };
+    else if (m && m.status === "initialized") { if (!u) S.u[sr.s] = { t: now, none: 1, mk: [] }; }   // named, but not open yet
+    else left.push(sr); });
+  return left;
+}
 // one look at every market
 `],
+['for (const sr of due.slice(0, urgent ? 4 : 1)) await discover(S, sr, now);', 'if (due.length) for (const sr of (await rounds(S, due, now)).slice(0, urgent ? 4 : 1)) await discover(S, sr, now);'],
+['return !u || (u.close && now > u.close - 30) ||', 'return !u || (u.close && now >= u.close) ||'],
+['.filter((sr) => !S.u[sr.s] || (S.u[sr.s].close && now > S.u[sr.s].close - 30)).length', '.filter((sr) => !S.u[sr.s] || !(S.u[sr.s].mk || []).length || now >= S.u[sr.s].close).length'],
 ['const coin = w.sr.coin, kind = w.sr.kind, left = w.close - now, ya = cnt(m.yes_ask_dollars), yb = cnt(m.yes_bid_dollars), na = cnt(m.no_ask_dollars), nb = cnt(m.no_bid_dollars), tk = w.tk;', 'const coin = w.sr.coin, kind = w.sr.kind, left = w.close - now, stake = S.cs[coin].stake, ya = up1(100 - m.n[0][0]), yb = dn1(m.y[0][0]), na = up1(100 - m.y[0][0]), nb = dn1(m.n[0][0]), tk = w.tk;'],
 [`      if (o && exitOf(R[id], o, yb, nb, left, now, pu)) { M.open = M.open.filter((x) => x !== o); record(M, o, now); ch = true; } }`, `      const b = o ? dn1(sellAt(m, o.side, o.n)) : null, how = b == null ? null : exitOf(R[id], o, b, b, left, now, pu); if (how) EX.push({ M, o, how, tk }); }   // the bid for all of its contracts, not just the first`],
 ['const sides = [{ side: "YES", ask: ya, fair:', 'const sides = [{ side: "YES", ask: askFor(m, "YES", stake), fair:'],
