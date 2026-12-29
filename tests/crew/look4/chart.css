@@ -1,0 +1,19 @@
+@font-face{font-family:Sora;src:url(/sora.woff2) format("woff2");font-weight:100 800;font-display:swap}
+html:not(#_) body:not(#_){background:#0a141c!important}
+#hero{border:0!important;border-radius:16px!important;background:#0a141c!important;padding-top:4px!important}html body #heroChart .cw{background:#0a141c!important;margin-top:2px!important}
+#rail{gap:7px!important;padding-bottom:4px!important}#rail .tile{border:0!important;border-radius:12px!important;background:#172a37!important;box-shadow:inset 0 1px 0 #2a4a5b,0 4px 0 #060d13!important;padding-bottom:10px!important}#rail .tile.on{background:#fff!important;color:#0a141c!important;box-shadow:0 4px 0 #8fa9b7!important}
+#rail .tile .t-h b,#rail .tile .t-p,#rail .t-c,#px,html body #hero .hero-ctl .seg button,#cdn{font-family:Sora,-apple-system,Inter,Roboto,sans-serif!important}#rail .tile .t-h b{letter-spacing:-.02em!important}#rail .tile .t-p{letter-spacing:-.05em!important;font-size:11px!important}#rail .t-c{letter-spacing:-.03em}
+html body #rail .tile.on :is(.t-h b,.t-p,.t-c){color:#0a141c!important}html body #rail .tile.on .t-d.up{color:#087a55!important}html body #rail .tile.on .t-d.dn{color:#c02238!important}#rail .t-c::after{background:#3f6478}#rail .tile.on .t-c::after{background:#0a141c}#rail .t-c.hot::after{background:#ffd23f}#rail .tile.on .t-c.hot{color:#8a5a00!important}
+#px{font-size:29px!important;font-weight:800!important;letter-spacing:-.05em!important}#above{font-size:12.5px!important;letter-spacing:-.025em}#above b,#above :is(.up,.dn){font-weight:700}
+/* nothing sits on the candles: the old name tags, the shaded box and the letters over the chart are gone. Names are in the empty strip on the right */
+#tg-t,#tg-r,#tg-s,#wz{display:none!important}
+html body #lg{position:static!important;margin:4px 14px 0!important}
+#hero{position:relative!important}#trade .deck,#trade{background:none!important}#rchip{position:absolute!important;left:auto!important;right:14px;top:27px!important;display:inline-block;margin:0;font-size:11px!important;border:0!important;border-radius:8px!important;padding:6px 10px!important;font-family:Sora,-apple-system,Inter,Roboto,sans-serif!important;font-weight:700!important;letter-spacing:-.01em}
+.cw .tools button{border:0!important;border-radius:10px!important;background:#1d3a4a!important;box-shadow:inset 0 1px 0 #3b6177,0 3px 0 #060d13!important}.cw .tools{bottom:34px!important}
+html body #hero .hero-ctl .seg{border:0!important;background:none!important;padding:0 0 5px!important;gap:6px!important}html body #hero .hero-ctl .seg button{border-radius:11px!important;background:#172a37!important;color:#c9dae4!important;box-shadow:inset 0 1px 0 #2a4a5b,0 4px 0 #060d13!important;letter-spacing:-.03em!important}html body #hero#hero .hero-ctl .seg button.on{background:#fff!important;color:#0a141c!important;box-shadow:0 4px 0 #8fa9b7!important}
+#ovChip{border:0!important;border-radius:12px!important;background:#18303f!important;box-shadow:inset 0 1px 0 #34596d!important}
+@media(hover:hover) and (pointer:fine){#rail .tile:not(.on):hover{background:#1d3645!important}}
+@media(max-width:374px){#rchip{position:static!important;margin:8px 0 2px 14px}#px{font-size:27px!important}}
+@media(max-width:640px){html body #lg{display:none!important}}
+@media(min-width:640px){#rchip{top:7px!important;right:178px}#above{font-size:14px!important;letter-spacing:0}}
+@media(min-width:1000px){#px{font-size:36px!important}}

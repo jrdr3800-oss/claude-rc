@@ -1,0 +1,6 @@
+// ---- the 4.0 look: the same page and the same chart, repainted, with a 3D scene on top of the Live tab. Every change must fit exactly once
+const L4C = __L4COLORS__, L4X = new RegExp(Object.keys(L4C).map((k) => k.replace(/[()#]/g, "\\$&")).join("|"), "gi"), l4Paint = (h) => h.replace(L4X, (m) => L4C[m.toLowerCase()] || m);
+const L4P = __L4PATCH__, L4CP = __L4CPATCH__, L4JS = __L4JS__, L4CSS = __L4CSS__, L4CH = __L4CHART__; let PG4 = null, CP4 = null;
+const l4Swap = (h, L) => { for (const [a, b] of L) { const i = h.indexOf(a); if (i < 0 || h.indexOf(a, i + 1) >= 0) return [null, a]; h = h.slice(0, i) + b + h.slice(i + a.length); } return [h]; };
+const crewPage = () => { if (PG4) return PG4; const [h, miss] = l4Swap(PAGE, L4P); if (!h) throw new Error("crew page: " + miss.slice(0, 60)); return PG4 = l4Paint(h).replace("</style></head>", () => L4CSS + "</style></head>").replace("{render();if(GO.length)", () => L4JS + "\n{render();if(GO.length)"); };
+const crewChart = (h) => { if (CP4 && CP4[0] === h) return CP4[1]; const [v] = l4Swap(h, L4CP); if (!v) console.log("the chart keeps its old look"); const o = v ? l4Paint(v).replace(/<\/body>(?![\s\S]*<\/body>)/i, () => L4CH + "</body>") : h; CP4 = [h, o]; return o; };
