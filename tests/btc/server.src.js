@@ -1,5 +1,5 @@
 // ---- everything the new look needs, on the arena's own Worker. It lives in its own closed box: it can read the brain's answers, never change them
-const BUILD = "2.2.1"; // the look's own number. The brain above keeps saying 2.1, because not a letter of it changed
+const BUILD = "3.0";
 const LK = [], CB = (c) => c, KR = { BTC: "XBT" }, KA = "https://api.elections.kalshi.com/trade-api/v2", KINDS = ["arena2", "whale"];
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
 // small notes (daily score, phones that want alerts) in the same database, in rows of their own that start with "look:". The brain only ever touches "arena15" and "arena15cs"
@@ -63,7 +63,7 @@ async function chartData(env, u) {
   return null;
 }
 // ---- the arena's answers, made small. On top of the crew app's version: who leads each coin and what it holds, warnings, small lines for the list
-const a2Get = (env) => cached("a2s", 8000, 120000, async () => { const r = await bindOf(env, "ARENA2").fetch("https://arena/api/state", { headers: { accept: "application/json" } }), s = await r.json(); if (s && s.error) throw Object.assign(new Error(String(s.error).slice(0, 160)), { say: 1 }); if (!r.ok || !Array.isArray(s.rows) || !s.coins) throw new Error("not arena 2"); return a2More(s, a2Slim(s)); });
+const a2Get = (env) => cached("a2s", 5000, 120000, async () => { const r = await bindOf(env, "ARENA2").fetch("https://arena/api/state", { headers: { accept: "application/json" } }), s = await r.json(); if (s && s.error) throw Object.assign(new Error(String(s.error).slice(0, 160)), { say: 1 }); if (!r.ok || !Array.isArray(s.rows) || !s.coins) throw new Error("not arena 2"); return a2More(s, a2Slim(s)); });
 const thin2 = (a, k) => { const z = (a || []).filter((x) => typeof x === "number"); return z.length <= k ? z.map((x) => Math.round(x * 10) / 10) : Array.from({ length: k }, (_, i) => Math.round(z[Math.round(i * (z.length - 1) / (k - 1))] * 10) / 10); };
 function a2More(s, r) {
   const now = +s.now || Date.now() / 1000, L = s.last || {}, sp = {};
@@ -77,11 +77,11 @@ function a2More(s, r) {
 // its paper total, written down every 15 minutes, because the arena itself keeps no daily score. A strategy that retires takes its trades out of the arena's totals, so what retired is added back
 const ret = (r, h) => r.graves.filter((g) => g[0] > (h && h.t || Infinity)).reduce((a, g) => [a[0] + g[1], a[1] + g[2], a[2] + g[3]], (h && h.R) || [0, 0, 0]), a2All = (r, h) => { const R = ret(r, h); return [a2r(r.sum.tot + R[0]), r.sum.n + R[1], r.sum.w + R[2]]; };
 async function a2Hist(env) {
-  const kv = labKV(env); if (!kv) return; const now = Date.now() / 1000, slot = (t) => Math.floor((t - 105) / 900); let h = null; try { h = JSON.parse(await kv.get("a2:hist")); } catch (e) { return; } // storage hiccup: never start over from nothing
+  const kv = labKV(env); if (!kv) return; const now = Date.now() / 1000, slot = (t) => Math.floor((t - 105) / 900); let h = null; try { h = JSON.parse(await kv.get("a2:hist3")); } catch (e) { return; } // storage hiccup: never start over from nothing
   if (h && h.t && slot(now) === slot(h.t)) return; C.delete("a2s"); const r = await a2Get(env); if (!(now - r.sum.beat < 300)) return;
   if (!h || !h.d) h = { d: {}, c: [], t: 0, R: [0, 0, 0] }; const A = a2All(r, h), k = a2Day(now), x = h.d[k], p = h.last;
   if (!x) { h.d[k] = p && now - h.t < 1800 ? [p[0], p[1], p[2], ...A, h.t] : [...A, ...A, now]; h.c = []; } else { x[3] = A[0]; x[4] = A[1]; x[5] = A[2]; }
-  h.R = ret(r, h); h.last = A; h.t = now; h.c.push(a2r(A[0] - h.d[k][0])); h.c = h.c.slice(-100); const K = Object.keys(h.d); for (const o of K.slice(0, Math.max(0, K.length - 30))) delete h.d[o]; await kv.put("a2:hist", JSON.stringify(h));
+  h.R = ret(r, h); h.last = A; h.t = now; h.c.push(a2r(A[0] - h.d[k][0])); h.c = h.c.slice(-100); const K = Object.keys(h.d); for (const o of K.slice(0, Math.max(0, K.length - 30))) delete h.d[o]; await kv.put("a2:hist3", JSON.stringify(h));
 }
 async function a2Api(env, u) {
   const p = u.pathname, s = await a2Get(env);
@@ -89,12 +89,14 @@ async function a2Api(env, u) {
   if (p === "/api/a2/sp") { const x = s.sp[u.searchParams.get("coin")]; return x ? json(x) : json({ error: "unknown coin" }, 400); }
   if (p === "/api/a2/one") { const x = s.D.get(u.searchParams.get("id") || ""); return x ? json(x) : json({ error: "not found" }, 404); }
   if (p !== "/api/a2") return json({ error: "not found" }, 404);
-  const now = Date.now() / 1000, kv = labKV(env), h = kv ? await Promise.race([cached("a2h", 60000, 900000, async () => JSON.parse(await kv.get("a2:hist")) || {}), new Promise((r) => setTimeout(r, 1500, null))]).catch(() => null) : null, d = h && h.d && h.d[a2Day(now)], S = s.sum, A = a2All(s, h);
+  const now = Date.now() / 1000, kv = labKV(env), h = kv ? await Promise.race([cached("a2h", 60000, 900000, async () => JSON.parse(await kv.get("a2:hist3")) || {}), new Promise((r) => setTimeout(r, 1500, null))]).catch(() => null) : null, d = h && h.d && h.d[a2Day(now)], S = s.sum, A = a2All(s, h);
   return json({ now, late: !(now - S.beat < 300), ...S, day: d ? { pnl: a2r(A[0] - d[0]), n: A[1] - d[1], w: A[2] - d[2], from: d[6], curve: [...h.c, a2r(A[0] - d[0])] } : null, days: h && h.d ? Object.entries(h.d).slice(-14).reverse().map(([k, x]) => [k, a2r(x[3] - x[0]), x[4] - x[1], x[6]]) : [] });
 }
 // ---- after the brain has finished its minute: the daily score, and alerts for the phones that asked. One look, no waiting around
-async function cron(env0) {
+// quick = 1: only the alerts, right after a look that bought or sold something
+async function cron(env0, quick) {
   const env = own(env0), kv = env.LAB, now = Date.now() / 1000; if (!kv) return; const say = (n) => (e) => console.log("look: " + n, String(e).slice(0, 120));
+  if (quick) { const subs = await pList(kv).catch(() => []); if (subs.length) { C.delete("ar2"); await arAlerts(env, kv, subs, now, AR2).catch(say("alerts")); } return; }
   await a2Hist(env).catch(say("score")); const subs = await pList(kv).catch(() => []); if (now - (+(await kv.get("push:beat").catch(() => 0)) || 0) > 200) await kv.put("push:beat", String(Math.round(now))).catch(say("beat"));
   if (subs.length) { C.delete("ar2"); await arAlerts(env, kv, subs, Date.now() / 1000, AR2).catch(say("alerts")); await whAlerts(env, kv, subs, Date.now() / 1000).catch(say("whales")); }
   if (Math.floor(now / 60) % 60 === 7) await kv.sweep().catch(say("sweep"));
