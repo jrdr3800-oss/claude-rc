@@ -113,7 +113,8 @@ async function fetchLook(req, env0) {
   if (ART[p]) return new Response(Uint8Array.from(atob(ART[p][1]), (c) => c.charCodeAt(0)), { headers: { ...SEC, "content-type": ART[p][0], "cache-control": "public, max-age=604800" } });
   u.pathname = p.slice(4); const a = u.pathname, c = u.searchParams.get("coin");
   try {
-    if (a === "/api/push") return await pushApi(new Request(u, req), env);
+    if (a === "/api/push") { const r = await pushApi(new Request(u, req), env); // just put in: the timer hasn't had its first minute yet, that's not a fault
+      if (req.method !== "GET" || !env.LAB || (await env.LAB.get("push:beat")) != null) return r; return json({ ...(await r.json()), cron: true }); }
     if (a === "/api/a2" || a.startsWith("/api/a2/")) return await a2Api(env, u);
     if (a === "/api/live") { const x = await live(env); x.now = Date.now() / 1000; return json(x); } // stamped as it leaves: the countdowns run on this
     if (a === "/api/px") return json(await quick());
