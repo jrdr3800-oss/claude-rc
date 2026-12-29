@@ -21,7 +21,7 @@ export const PAGE=(js,css)=>[
 ["${dayCard()}${lastR()}${whaleCard()}","${dayCard()}${a2Lead()}${lastR()}${whaleCard()}"],
 ["+dayCard()+M+lastR()","+dayCard()+a2Lead()+M+lastR()"],
 ["${a2Line(c,D.coins[c]||{})}${m.map(","${a2Line(c,D.coins[c]||{})}${a2LeadC(c)}${m.map("],
-["isn't answering Arena 2, so its trades","isn't answering Arena 2${a2D.code?` (${esc(a2D.code)})`:\"\"}, so its trades"],
+["isn't answering Arena 2, so its trades are paused until it's back.","turned Arena 2 away on its last look${a2D.code?` (${esc(a2D.code)})`:\"\"}, so it skipped some coins. It tries again about every 15 seconds."],
 ['<b class="amt2 ${ud(t)}">${a2k(t)}</b></button>${y?"":','<span class="rt"><b class="amt2 ${ud(t)}">${a2k(t)}</b>${y?a2Sp(r[0],COINS[k]):""}</span></button>${y?"":'],
 ["h+=`<div class=\"g2 kp\"><div class=\"card\"><div class=\"cap\">Best on one coin</div>","if(k>=0)h+=a2KC(a2C);else h+=`<div class=\"g2 kp\"><div class=\"card\"><div class=\"cap\">Best on one coin</div>"],
 ["</tr>`}).join(\"\")}</table>`:\"\")","</tr>`}).join(\"\")}</table>${x.bn&&x.bn.length?`<p class=\"sub\">Benched: ${x.bn.map(y=>`<b>${y[0]}</b> ${esc(y[1])}`).join(\" · \")}</p>`:\"\"}`:\"\")"],
@@ -44,6 +44,7 @@ export const CHART=add=>[
 ["F(\"/api/candles?coin=","F(\"/app/api/candles?coin=",2],["F(\"/api/ticks?coin=","F(\"/app/api/ticks?coin=",2],
 ];
 export const SERVER=[
+['cached("wh", 8000, 20000,','cached("wh", 20000, 60000,'], // whales: every 20 s is plenty here, the arena's own looks need Kalshi more
 ['title: "Alerts are on ✅", body: "Oshi\'s calls will show up here."','title: "Alerts are on ✅", body: "Arena 2\'s buys will show up here."'],
 ];
 export const SW=[['d.title||"Oshi Crew"','d.title||"Oshi Arena 2"'],['icon:"/icon.png"','icon:"/arena2.png"']];

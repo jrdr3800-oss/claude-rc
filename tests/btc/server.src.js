@@ -1,5 +1,5 @@
 // ---- everything the new look needs, on the arena's own Worker. It lives in its own closed box: it can read the brain's answers, never change them
-const BUILD = "2.2"; // the look's own number. The brain above keeps saying 2.1, because not a letter of it changed
+const BUILD = "2.2.1"; // the look's own number. The brain above keeps saying 2.1, because not a letter of it changed
 const LK = [], CB = (c) => c, KR = { BTC: "XBT" }, KA = "https://api.elections.kalshi.com/trade-api/v2", KINDS = ["arena2", "whale"];
 const COINS = ["BTC", "ETH", "SOL", "XRP"];
 // small notes (daily score, phones that want alerts) in the same database, in rows of their own that start with "look:". The brain only ever touches "arena15" and "arena15cs"
@@ -11,6 +11,8 @@ const dbKV = (env) => { const q = async (s, ...a) => { if (!KVOK) { await env.DB
     async list({ prefix = "" } = {}) { const a = "look:" + prefix, r = await (await q("SELECT k, v FROM kv WHERE k >= ? AND k < ?", a, a + "\uffff")).all(); return { keys: (r.results || []).filter((x) => un(x) != null).map((x) => ({ name: x.k.slice(5) })) }; },
     async sweep() { await (await q("DELETE FROM kv WHERE k >= 'look:' AND k < 'look;' AND CAST(json_extract(v, '$.x') AS INTEGER) BETWEEN 1 AND ?", Math.floor(Date.now() / 1000))).run(); } }; };
 const own = (env) => ({ ...(env && env.DB ? { LAB: dbKV(env) } : {}), ARENA2: { fetch: (u, o) => ENGINE.fetch(new Request(u, { headers: (o && o.headers) || {} }), env) } });
+// Kalshi limits how fast one address may ask, and the arena's own looks come first: when Kalshi says "too fast" the page keeps quiet for 3 seconds and shows what it had
+let KQ = 0; const kget = async (u) => { if (Date.now() < KQ) throw new Error("kalshi resting"); try { return await jget(u); } catch (e) { if (/ 429$/.test(e.message)) KQ = Date.now() + 3000; throw e; } };
 // ---- this round's four markets. One request for all of them, kept for the whole round once Kalshi has put the targets up
 const MON3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const F_ET = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" });
@@ -21,13 +23,13 @@ async function rounds() {
   if (miss.length && (!me.t || Date.now() - me.t >= (now - cl + 900 < 90 ? 1200 : 4000))) { me.t = Date.now();
     // Kalshi's list can show a new target up to 15 s after the market's own address does (and the other way round), so in the first minute they take turns
     const one = me.n++ % 2 === 1, tk = (c) => roundTicker(c, cl * 1000), take = (x) => { const c = COINS.find((y) => x && x.ticker && x.ticker.startsWith(`KX${y}15M-`)); if (c && !x.result && Date.parse(x.close_time) / 1000 === cl && !/^(initialized|unopened)$/.test(x.status || "") && !(me.m[c] && me.m[c].K != null)) me.m[c] = { tk: x.ticker, cl, K: +x.floor_strike > 0 ? +x.floor_strike : null }; };
-    try { if (one) await Promise.all(miss.map(async (c) => { try { take((await jget(`${KA}/markets/${tk(c)}`)).market); } catch (e) { me.bad = String(e.message || e); } })); else for (const x of (await jget(`${KA}/markets?tickers=${COINS.map(tk).join(",")}`)).markets || []) take(x); } catch (e) { me.t = Date.now() - 600; me.bad = String(e.message || e); } }
+    try { if (one) await Promise.all(miss.map(async (c) => { try { take((await kget(`${KA}/markets/${tk(c)}`)).market); } catch (e) { me.bad = String(e.message || e); } })); else for (const x of (await kget(`${KA}/markets?tickers=${COINS.map(tk).join(",")}`)).markets || []) take(x); } catch (e) { me.t = Date.now() - 600; me.bad = String(e.message || e); } }
   return me.m;
 }
 // all four live order books in one request (Kalshi's own prices, not the slower summary)
 const books = async () => { const m = await rounds(), T = COINS.filter((c) => m[c] && m[c].cl > Date.now() / 1000).map((c) => m[c].tk); if (!T.length) throw new Error("no round yet");
-  return cached("bk" + T.join(), 900, 5000, async () => { const o = {}, top = (l) => (l || []).reduce((a, x) => { const p = Math.round(+x[0] * 1000) / 10; return +x[1] >= 1 && p > a ? p : a; }, 0);
-    for (const x of (await jget(`${KA}/markets/orderbooks?${T.map((t) => "tickers=" + t).join("&")}`)).orderbooks || []) { const b = x.orderbook_fp || {}, y = top(b.yes_dollars), n = top(b.no_dollars); o[x.ticker] = { ya: n ? Math.round((100 - n) * 10) / 10 : null, na: y ? Math.round((100 - y) * 10) / 10 : null, yb: y || null, nb: n || null }; }
+  return cached("bk" + T.join(), 1900, 9000, async () => { const o = {}, top = (l) => (l || []).reduce((a, x) => { const p = Math.round(+x[0] * 1000) / 10; return +x[1] >= 1 && p > a ? p : a; }, 0);
+    for (const x of (await kget(`${KA}/markets/orderbooks?${T.map((t) => "tickers=" + t).join("&")}`)).orderbooks || []) { const b = x.orderbook_fp || {}, y = top(b.yes_dollars), n = top(b.no_dollars); o[x.ticker] = { ya: n ? Math.round((100 - n) * 10) / 10 : null, na: y ? Math.round((100 - y) * 10) / 10 : null, yb: y || null, nb: n || null }; }
     for (const k of C.keys()) if (k.startsWith("bk") && k !== "bk" + T.join()) C.delete(k); if (!Object.keys(o).length) throw new Error("no books"); return o; }); };
 const up1 = (x) => (x == null ? null : Math.ceil(x)), dn1 = (x) => (x == null ? null : Math.floor(x));
 async function quotes() { const m = await rounds(), b = await books().catch(() => ({})), now = Date.now() / 1000, o = {}; for (const c of COINS) { const x = m[c]; if (!x || !(x.cl > now)) continue; const k = b[x.tk] || {}; o[c] = { ticker: x.tk, closeAt: x.cl, target: x.K, yes: up1(k.ya), no: up1(k.na), yb: dn1(k.yb), nb: dn1(k.nb) }; } return o; }

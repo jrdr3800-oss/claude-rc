@@ -1,4 +1,4 @@
-// OSHI ARENA 2 (2.2) - the same Arena 2, with a whole new look. Paste this whole file into the btc Worker.
+// OSHI ARENA 2 (2.2.1) - the same Arena 2, with a whole new look. Paste this whole file into the btc Worker.
 // Part 1 is the brain: letter for letter the code that was already running (2.1). Same 500 strategies, same rules, same scores, same settings, same answers for Oshi and the crew app.
 // Part 2 is the look: a new page for this same link. The old page is still there, at /old
 // Nothing new to set up: it uses the database (DB), the PIN and the every-minute timer this Worker already has. Paper only. Nothing in here can place an order.
