@@ -1,0 +1,4 @@
+// node shots.mjs <port> <lwc> <out prefix> <w> <h> <scale> tabs...
+import {chromium,openPage,goTab,chartOf} from "./br.mjs";const [,,port,lwc,out,w,h,s,...T]=process.argv,br=await chromium.launch(),er=[],csp=[],p=await openPage(br,"http://localhost:"+port+"/",{w:+w,h:+h,dsf:+s,lwc,er,csp});await new Promise(r=>setTimeout(r,4000));
+for(const t of T){const [n,full]=t.split("+");if(n==="chart"){await chartOf(p);await new Promise(r=>setTimeout(r,6000))}else await goTab(p,n);await new Promise(r=>setTimeout(r,2500));if(full){const H=await p.evaluate(()=>document.querySelector("#sc").scrollHeight);await p.setViewportSize({width:+w,height:Math.min(5200,H+120)});await new Promise(r=>setTimeout(r,1500))}await p.screenshot({path:`${out}-${n}.png`});if(full)await p.setViewportSize({width:+w,height:+h})}
+console.log("errors",er.slice(0,4),csp.slice(0,3));await br.close();process.exit(0);

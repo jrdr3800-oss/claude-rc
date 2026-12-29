@@ -1,0 +1,4 @@
+// node wrap.mjs <btc.js> <state.json> <out.mjs>   the btc file with a copy of the saved scores inside, so the crew app's page tests can run on it (PG=/ TILES=4)
+import fs from "fs";import path from "path";const [,,f,s,o]=process.argv,a=path.resolve(f)+".x.mjs";fs.writeFileSync(a,fs.readFileSync(f,"utf8")+"\nexport {MODES};");
+fs.writeFileSync(o,`import * as M from ${JSON.stringify(a)};import {seed,fakeDB} from ${JSON.stringify(path.resolve("seed.mjs"))};const s=seed(${JSON.stringify(path.resolve(s))},Date.now()/1000,Object.keys(M.MODES)),env={DB:fakeDB(new Map([["arena15",s.state],["arena15cs",s.cs]])),PIN:"4711"},W=M.default,c={waitUntil(p){Promise.resolve(p).catch(()=>{})}};globalThis.__btcEnv=env;
+const run=()=>W.scheduled({cron:"* * * * *"},env,c);if(!process.env.NOCRON){run();setInterval(run,60000).unref()}export default{fetch:r=>W.fetch(r,env,c)};\n`);
