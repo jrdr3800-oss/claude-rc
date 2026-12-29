@@ -19,14 +19,15 @@ function a2Slim(s) {
   });
   const e = s.evo || {}, G = (e.grave || []).map((g) => [g.name, g.f, g.n, g.w, a2r(g.tot), String(g.why || ""), +g.died || 0, (g.by || []).map((y) => [y[0], y[1], a2r(y[2])])]), fl = s.last && s.last.fail;
   for (const x of [...Object.values(CN2), ...Object.values(F)]) x.tot = a2r(x.tot);
-  return { board: { rows, G }, D, sum: { beat: +s.beat || 0, build: String(s.build || ""), since: +s.since || 0, n, w, tot: a2r(tot), all: a2r(tot + G.reduce((a, g) => a + g[4], 0)), live: rows.length, tried: +e.tried || rows.length, born: +e.born || 0, out: +e.out || 0, fail: fl && s.last.ready < 4 ? String(fl.who || "") : "", best, C: CN2, F, last: L, bets: Object.fromEntries(COINS.map((c) => [c, [...bets[c]].map(([k, v]) => [+k.split("|")[0], k.split("|")[1], v]).sort((a, b) => a[0] - b[0])])) } };
+  return { board: { rows, G }, D, sum: { real: s.real ? 1 : 0, pN: +e.proofN || (s.real ? 150 : 30), fills: +s.fills || 0, miss: +s.miss || 0, beat: +s.beat || 0, build: String(s.build || ""), since: +s.since || 0, n, w, tot: a2r(tot), all: a2r(tot + G.reduce((a, g) => a + g[4], 0)), live: rows.length, tried: +e.tried || rows.length, born: +e.born || 0, out: +e.out || 0, fail: fl && s.last.ready < 4 ? String(fl.who || "") : "", best, C: CN2, F, last: L, bets: Object.fromEntries(COINS.map((c) => [c, [...bets[c]].map(([k, v]) => [+k.split("|")[0], k.split("|")[1], v]).sort((a, b) => a[0] - b[0])])) } };
 }
 // its paper total, written down every 15 minutes by this Worker's own timer, because Arena 2 itself keeps no daily score. d[day] = [start $, start trades, start wins, now $, trades, wins, first look]
 const a2Day = (t) => DAY.format(t * 1000);
 async function a2Hist(env) {
   const kv = labKV(env); if (!kv || !bindOf(env, "ARENA2") || Math.floor(Date.now() / 60000) % 15 !== 1) return; const s = (await a2Get(env)).sum, now = Date.now() / 1000; if (!(now - s.beat < 300)) return;
   let h = null; try { h = JSON.parse(await kv.get("a2:hist")); } catch (e) { return; } // storage hiccup: never start over from nothing
-  if (!h || !h.d) h = { d: {}, c: [], t: 0 }; const k = a2Day(now), x = h.d[k], p = h.last; if (!x) { h.d[k] = p && now - h.t < 1800 ? [p[0], p[1], p[2], s.all, s.n, s.w, h.t] : [s.all, s.n, s.w, s.all, s.n, s.w, now]; h.c = []; } else { x[3] = s.all; x[4] = s.n; x[5] = s.w; }
+  if (h && h.d && s.real && !h.real) { await kv.put("a2:histold", JSON.stringify(h)); h = null; } // Arena 2 3.0 started its scores over at $0: the old days are kept apart
+  if (!h || !h.d) h = { d: {}, c: [], t: 0, real: s.real }; const k = a2Day(now), x = h.d[k], p = h.last; if (!x) { h.d[k] = p && now - h.t < 1800 ? [p[0], p[1], p[2], s.all, s.n, s.w, h.t] : [s.all, s.n, s.w, s.all, s.n, s.w, now]; h.c = []; } else { x[3] = s.all; x[4] = s.n; x[5] = s.w; }
   h.last = [s.all, s.n, s.w]; h.t = now; h.c.push(a2r(s.all - h.d[k][0])); h.c = h.c.slice(-100); const K = Object.keys(h.d); for (const o of K.slice(0, Math.max(0, K.length - 30))) delete h.d[o]; await kv.put("a2:hist", JSON.stringify(h));
 }
 async function a2Api(env, u) {
@@ -34,7 +35,7 @@ async function a2Api(env, u) {
   if (p === "/api/a2/board") return json({ now: Date.now() / 1000, ...s.board });
   if (p === "/api/a2/one") { const x = s.D.get(u.searchParams.get("id") || ""); return x ? json(x) : json({ error: "not found" }, 404); }
   if (p !== "/api/a2") return json({ error: "not found" }, 404);
-  const now = Date.now() / 1000, kv = labKV(env), h = kv ? await Promise.race([cached("a2h", 60000, 900000, async () => JSON.parse(await kv.get("a2:hist")) || {}), new Promise((r) => setTimeout(r, 1200, null))]).catch(() => null) : null, d = h && h.d && h.d[a2Day(now)], S = s.sum;
+  const now = Date.now() / 1000, kv = labKV(env), h = kv ? await Promise.race([cached("a2h", 60000, 900000, async () => JSON.parse(await kv.get("a2:hist")) || {}), new Promise((r) => setTimeout(r, 1200, null))]).then((x) => x && s.sum.real && !x.real ? null : x).catch(() => null) : null, d = h && h.d && h.d[a2Day(now)], S = s.sum;
   return json({ now, late: !(now - S.beat < 300), ...S, day: d ? { pnl: a2r(S.all - d[0]), n: S.n - d[1], w: S.w - d[2], from: d[6], curve: [...h.c, a2r(S.all - d[0])] } : null, days: h && h.d ? Object.entries(h.d).slice(-14).reverse().map(([k, x]) => [k, a2r(x[3] - x[0]), x[4] - x[1], x[6]]) : [] });
 }
 // the same page and the same chart as the crew app, in Arena 2's own colors. Every change must fit exactly once, and the tests check that

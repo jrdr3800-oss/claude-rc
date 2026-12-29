@@ -1,6 +1,6 @@
 // ---- 3.0: the round as one giant candle, and a ticket for everything the best strategies are holding
 const nf4={},pxc=(c,v)=>{if(v==null)return"—";const n=(px(c,v).split(".")[1]||"").length;return"$"+(nf4[n]||(nf4[n]=new Intl.NumberFormat("en-US",{minimumFractionDigits:n,maximumFractionDigits:n}))).format(v)},pxs=(c,v)=>v>=1000?Math.round(v).toLocaleString("en-US"):px(c,v).slice(1);
-const pN=()=>a2D&&a2D.pN||150,trN=v=>v<pN()?v+"/"+pN():pN()+"+ trades, not clear yet";
+
 const UPC="#5df2a8",DNC="#ff5d73";
 // small candles, one an every 5 minutes, for the coin cards. K = [open, high, low, close]
 const mini=(c,q)=>{let K=SPK5[c];if(!K||K.length<3)return"";K=K.slice(-12);if(q&&q.spot!=null){const l=K[K.length-1],s=q.spot;K[K.length-1]=[l[0],Math.max(l[1],s),Math.min(l[2],s),s]}return blocks(K,c+", the last hour in 5 minute candles",11,1)};

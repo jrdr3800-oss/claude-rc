@@ -14,7 +14,7 @@ async function cGet(u, again) {
   if (u.includes("kalshi")) { const n = Date.now(), w = Math.max(0, Math.min(4000, KT - n)); KT = n + w + kCost(u) * 6.7; if (w) await sleep(w); }
   const who = u.includes("kalshi") ? "Kalshi" : "Coinbase";
   try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(5000) }); if (r.ok) return await r.json(); try { await r.body?.cancel(); } catch (e) {}
-    if (r.status === 429 && (again || 0) < 2) { await sleep(400 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL = { who, code: r.status }; return null; }
+    if (r.status === 429 && (again || 0) < (u.includes("series_ticker") ? 3 : 2)) { await sleep(400 + 400 * (again || 0) + Math.random() * 300); return cGet(u, (again || 0) + 1); } FAIL = { who, code: r.status }; return null; }
   catch (e) { FAIL = { who, code: 0, msg: String((e && e.message) || e).slice(0, 80) }; return null; }
 }
 const rr2 = (x) => Math.round(x * 100) / 100;
@@ -335,7 +335,8 @@ const cnt = (x) => (x == null || x === "" ? null : Math.round(parseFloat(x) * 10
 // find this hour's market for one series and keep the strikes nearest the money
 async function discover(S, sr, now) {
   const j = await cGet(KAPI + "/markets?series_ticker=" + sr.s + "&status=open&limit=1000&max_close_ts=" + Math.floor(now + 1000));
-  if (!j) { S.u[sr.s] = { t: now - 300, none: 1, fail: 1, mk: [] }; return; }   // no answer: try this market again on the next look
+  if (!j) { const u = S.u[sr.s]; if (u && u.mk && u.mk.length && now < u.close) { u.t = now - 345; return; }   // 3.0: the round is still on, so keep it and ask again on the next look
+    S.u[sr.s] = { t: now - 300, none: 1, fail: 1, mk: [] }; return; }   // no answer: try this market again on the next look
   const all = ((j && j.markets) || []).filter((m) => m.close_time && ["greater", "greater_or_equal", "less", "between"].includes(m.strike_type));
   if (!all.length) { S.u[sr.s] = { t: now, none: 1, mk: [] }; return; }
   const c0 = Math.min(...all.map((m) => Date.parse(m.close_time))), ms = all.filter((m) => Date.parse(m.close_time) === c0);
@@ -373,7 +374,7 @@ async function look(S) {
   const stale = Object.keys(COINS).filter((c) => !S.vol[c] || now - S.vol[c].t > 600).slice(0, 2);
   await Promise.all(stale.map(async (c) => { const v = await volSec(c); if (v) S.vol[c] = { t: now, v: v.v, h: v.h }; }));
   // 3) re-read one market's strike list per look (new hour, or 6+ min old)
-  const due = SERIES.filter((sr) => { const u = S.u[sr.s]; return !u || (u.close && now > u.close - 30) || now - u.t > (u.none ? 15 : 360); })   // 15-min rounds: look again for the next round after 15 sec
+  const due = SERIES.filter((sr) => { const u = S.u[sr.s]; return !u || (u.close && now > u.close - 30) || now - u.t > (u.none || (u.mk || []).some((m) => m.lo == null && m.hi == null) ? 14 : 360); })   // 15-min rounds: look again for the next round after 15 sec
     .sort((a, b) => ((S.u[a.s] || {}).t || 0) - ((S.u[b.s] || {}).t || 0));
   const urgent = due.filter((sr) => !S.u[sr.s] || (S.u[sr.s].close && now > S.u[sr.s].close - 30)).length;
   for (const sr of due.slice(0, urgent ? 4 : 1)) await discover(S, sr, now);

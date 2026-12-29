@@ -13,7 +13,7 @@ export const PAGE=(js,css)=>[
 ['>Alerts aren\'t switched on yet</div><p class="sub">Only the owner needs to do this, once. The steps are in the <b>Lab</b> tab.</p><button data-t="lab">Open the Lab</button></div>','>Alerts need the database</div><p class="sub">This Worker has no D1 database named <b>DB</b> right now.</p></div>'],
 ["Almost there: the owner still needs to add the every-minute timer. It's the last step in the Lab tab.","The every-minute timer isn't running, so nothing gets sent. On this Worker: Settings, Triggers, Cron: <b>* * * * *</b>"],
 ["Object.keys(AN).filter(k=>k!==\"arena2\"||AL.kinds.includes(k)||(D&&D.arena2))","[\"arena2\",\"whale\"]"],
-['"Arena 2 winners","Same idea from Oshi Arena 2: buys and cash-outs. Delayed prices too, so practice only"','"Arena 2\'s winners","When they buy and when they cash out. It sees prices a little late, so practice only. This can be a lot of alerts"'],
+['"Arena 2 winners","Buys and cash-outs from Oshi Arena 2\'s proven strategies. Practice only. Quiet while none are proven"','"Arena 2\'s winners","When they buy and when they cash out. It sees prices a little late, so practice only. This can be a lot of alerts"'],
 ["I&&I.instant?'<b class=\"em\">Instant is on:</b> Oshi&#39;s own calls are sent the second she makes them. Arena 2&#39;s can take a minute, so check the price first.':",""],
 ["Calls can take a minute or two to reach you","The arena saves once a minute, so alerts can be up to a minute behind"],
 ["\nsetInterval(a2Poll,500);",()=>"\n"+js+"\nsetInterval(a2Poll,500);"],

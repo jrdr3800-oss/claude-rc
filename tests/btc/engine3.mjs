@@ -86,6 +86,10 @@ async function load(env) {`],
 ];
 // the look itself: signal and price from the same moment, then the fill
 export const LOOK3 = [
+['if (r.status === 429 && (again || 0) < 2)', 'if (r.status === 429 && (again || 0) < (u.includes("series_ticker") ? 3 : 2))'],
+// one refused request used to wipe the round that was still running: nothing on that coin could be bought or sold until Kalshi answered
+['  if (!j) { S.u[sr.s] = {', '  if (!j) { const u = S.u[sr.s]; if (u && u.mk && u.mk.length && now < u.close) { u.t = now - 345; return; }   // 3.0: the round is still on, so keep it and ask again on the next look\n    S.u[sr.s] = {'],
+['now - u.t > (u.none ? 15 : 360); })', 'now - u.t > (u.none || (u.mk || []).some((m) => m.lo == null && m.hi == null) ? 14 : 360); })'],
 ['  const now = Date.now() / 1000; let ch = false;\n  // 1) settle finished hours (a few per look; one request serves every fighter)', '  let now = Date.now() / 1000, ch = false;\n  // 1) settle finished hours (a few per look; one request serves every fighter)'],
 // the coin prices are read together with the books (further down), not up here
 [`  // 2) live prices (and 2-hour volatility + last-hour drift, refreshed every 10 min)

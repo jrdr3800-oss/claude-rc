@@ -20,12 +20,7 @@ export const PAGE3=[
 ["<b class=\"${d>=0?\"up\":\"dn\"}\">${px(c,Math.abs(d))} ${d>=0?\"above\":\"below\"}</b> target ${px(c,q.target)}`}</div></div>${mini","<b class=\"${d>=0?\"up\":\"dn\"}\">${d>=0?\"▲\":\"▼\"} ${px(c,Math.abs(d))} ${d>=0?\"above\":\"below\"}</b><br>target ${px(c,q.target)}`}</div></div>${mini"],
 ["<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">","<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\">"],
 // 3.0 trades at live prices, and "proven" takes much more than it used to
-["y[5]!=null&&y[5]!==\"F\"?y[5]+\"/30\":a2S","y[5]!=null&&y[5]!==\"F\"?trN(y[5]):a2S"],
-["` · trial ${y[5]}/30`","` · trial ${trN(y[5])}`"],
-["<b>PROVEN</b> here means it was a top 3 on that coin and kept winning over 30 fresh trades. That's on Arena 2's own delayed prices, so it is <b>not</b> proof it would make real money.","<b>PROVEN</b> means it was a top 3 on that coin, then stayed clearly ahead over ${pN()} fresh trades and 200 in all, at live order book prices with fees. It's still practice money, so start small if you ever copy one."],
 ["on prices that run behind. Real buyers usually paid more.","at live order book prices, fees in. Most of the 500 are supposed to lose. Only the proven ones matter."],
-["It sees prices a little late, so its profit is <b>not</b> what real money would make. This page can't place orders.","It buys and sells at live order book prices, a second after it decides, but no real money moves. This page can't place orders."],
-["Everything here is paper, on prices that run behind Kalshi's. Losing strategies get retired","Everything here is paper, at Kalshi's live order book prices with fees in. ${a.fills!=null?`So far ${a2n(a.fills)} orders went through and ${a2n(a.miss||0)} missed because the price was gone. `:\"\"}The scores started over at $0 with version 3.0, because the old ones came from prices that ran behind. The old ones are saved. Losing strategies get retired"],
 ["When they buy and when they cash out. It sees prices a little late, so practice only. This can be a lot of alerts","When a proven one buys and when it cashes out, at live order book prices. It stays quiet until one has proven itself. Practice only"],
 ["The arena saves once a minute, so alerts can be up to a minute behind","They go out seconds after the buy"],
 ["When its winners buy and when they cash out. That's a lot of alerts, and it's practice only.","When a proven strategy buys and when it cashes out. It stays quiet until one has proven itself."],
