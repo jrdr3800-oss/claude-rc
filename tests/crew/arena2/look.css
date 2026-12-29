@@ -1,0 +1,43 @@
+
+/* ==== Arena 2: black iron and embers, scoreboard numbers. Same layout as the crew app ==== */
+@font-face{font-family:A2;src:url(/a2.woff2) format("woff2");font-weight:500 900;font-display:swap}
+:root{--em:#45DB82;--ink:#1B0B02;--sc:A2,"Avenir Next Condensed","Roboto Condensed","Arial Narrow",-apple-system,sans-serif;--mono:var(--sc)}
+#app{background:radial-gradient(120% 46% at 50% 106%,rgba(255,92,20,.34),rgba(140,40,8,.16) 45%,transparent 75%),linear-gradient(180deg,#160D07,#0B0705 38%)}
+b,h1,h2,.big,.cap,.b,.tmr,.tv,.amt,.amt2,.tagS,.pt,.pap b,.say div,.lad,.g4 b,.press b,.rk,.cn>b,.lr>b,.lr>span:last-child>b,.stx,table{font-family:var(--sc)}
+h1{text-transform:uppercase;letter-spacing:.045em;font-size:24px!important}h2{text-transform:uppercase;letter-spacing:.05em;font-size:21px}
+.b,.cap{font-weight:700;letter-spacing:.015em}.card>.b,.card>.cap,.row>.b,.row>.cap,.card .row>div>.b{font-size:18.5px;line-height:1.2}.sub .b,.sub b,.sub .b,p>b,p.b,li b{letter-spacing:.01em;font-size:1.13em}.con b{font-size:1.1em}
+.big{font-size:28px;letter-spacing:0}.tv{font-size:23px;letter-spacing:0}.bal .amt{font-size:42px;letter-spacing:0;line-height:1.05}.g4 b{font-size:20px}.cn b{font-size:21px;letter-spacing:.02em}.say div{font-size:24px;letter-spacing:.005em;line-height:1.18}.lr>b:last-child,.row>b:last-child,.lr>span:last-child>b{font-size:18px}
+/* iron plates: square corners, a lit top edge */
+.card{position:relative;overflow:hidden;border-radius:3px;border-color:#33231A;border-top-color:#5A3A22;background:linear-gradient(180deg,rgba(44,30,20,.86),rgba(19,12,8,.95))}
+.bal{border:1px solid #6B3A17!important;border-top:2px solid #FF7A1A!important;background:radial-gradient(300px 170px at 100% 0,rgba(255,110,24,.32),transparent 75%),linear-gradient(180deg,#22140B,#120B07)!important}.bal.neg{border-color:#7A2A20!important;border-top-color:#FF5F50!important;background:radial-gradient(300px 170px at 100% 0,rgba(190,44,28,.36),transparent 75%),linear-gradient(180deg,#22100B,#120907)!important}
+.call{border-color:#74401A;border-top-color:#FF7A1A}
+.pap b,.pt{border-radius:2px;font-size:13.5px;letter-spacing:.09em;padding:6px 8px 5px;background:none;color:var(--amb);box-shadow:inset 0 0 0 1px rgba(255,203,69,.5)}
+.tagS{border-radius:2px;font-size:13.5px;letter-spacing:.07em}
+/* the clock is a fuse along the top of the card: it burns down with the round */
+.tmr{font-size:25px;letter-spacing:.01em}.tmr i{position:absolute;left:0;top:-1px;width:calc(var(--p)*100%);height:3px;border-radius:0;-webkit-mask:none;mask:none;background:linear-gradient(90deg,#7A2408,#FF7A1A 75%,#FFE3A6)}.tmr.hot{color:#FF5F50}.tmr.hot i{background:linear-gradient(90deg,#7A1408,#FF5F50 75%,#FFE3A6)}
+.rb{height:4px;border-radius:0;background:#2A1C13}.rb i{background:linear-gradient(90deg,#B8430C,#FF9A3D)}.rb.hot i{background:#FF5F50}
+/* coins sit on hexagons */
+.ci{width:32px;height:34px;border-radius:0;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+/* up against down, split by a slash */
+.tug{gap:0}.tug>*{font:700 20px/1 var(--sc);letter-spacing:.03em;border-radius:0;color:#fff;background:#157A41;clip-path:polygon(0 0,100% 0,calc(100% - 13px) 100%,0 100%);padding-right:12px}.tug>:last-child{background:#A3241B;box-shadow:none;color:#fff;margin-left:-8px;clip-path:polygon(13px 0,100% 0,100% 100%,0 100%);padding:0 0 0 12px}
+.bs{border-radius:0;height:8px}.bs i{border-right:3px solid #0B0705}.vs{margin:9px 0 6px}.press i{border-radius:0}.tb,.tb i{border-radius:0}
+button,.btn{border-radius:3px;font:700 18px/1.1 var(--sc);letter-spacing:.03em}.btn{display:flex;align-items:center;justify-content:center;min-height:46px;background:var(--s2);box-shadow:inset 0 0 0 1px #4C3524;color:var(--t);text-decoration:none}
+button.main,.card.call button[data-go]{color:var(--ink);background:linear-gradient(180deg,#FF9A3D,#F47A1C)}
+.vo{width:auto;min-width:84px;min-height:44px}.vo.on{background:#F47A1C;box-shadow:none;color:var(--ink)}.lnk{width:auto;min-height:44px;margin:-10px -12px -8px 0;background:none;box-shadow:none;color:var(--acc);font-size:16.5px}
+.seg,.g3{border-radius:3px;background:#0E0805;padding:3px}.seg button,.g3 button{font-size:17px;border-radius:2px;letter-spacing:.02em}.seg button.on,.g3 button.on{background:#F47A1C;color:var(--ink)}
+nav{background:#100906}nav button{font:700 14.5px/1 var(--sc);letter-spacing:.03em;position:relative}nav button.on{color:#FF9A3D}nav button.on::before{content:"";position:absolute;left:18%;right:18%;top:-6px;height:3px;background:#FF7A1A}
+.lad .n{color:var(--ink)}.lad{font-size:19px}.lad div{border-radius:2px;padding:7px 11px}.sw i{border-radius:4px}.sw i::after{border-radius:2px}
+.press{border-radius:3px 3px 0 0;font-size:17px}.stx{border-radius:0 0 3px 3px}.stx td{font-size:15px;letter-spacing:0}.stx td:first-child{font-size:14px}.mb div{border-radius:0}.con span{font-size:12.5px}
+/* the board: four coins on one screen */
+.bd4{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:0 0 10px}.tl2{display:block;width:100%;margin:0;padding:13px 11px 10px;text-align:left;box-shadow:none;letter-spacing:0;color:var(--t);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,Roboto,sans-serif}.tl2>.big,.tl2>.sub{display:block}.tl2>.big{margin-top:7px;font-size:26px}.tl2 .cn{gap:7px}.tl2 .ci{width:26px;height:28px;font-size:13px}.tl2 .ci svg{width:14px;height:14px}.tl2 .tmr{font-size:22px}.tl2 .tug{margin:9px 0 0}.tl2 .tug>*{font-size:17px;min-height:42px;padding:0 9px 0 0}.tl2 .tug>:last-child{padding:0 0 0 9px}.bt .vs{display:block}.vs.no{background:#2C1E15}
+@media(max-width:350px){.bd4{gap:7px}.tl2{padding:11px 8px 9px}.tl2 .tug>*{font-size:14.5px;padding:0 6px 0 0}.tl2 .tug>:last-child{padding:0 0 0 6px}.tl2>.big{font-size:22px}.tl2 .tmr{font-size:19px}}
+.stb b,.nm>b{overflow-wrap:anywhere}
+/* strategies */
+.st{padding:0}.stb{display:flex;align-items:center;gap:11px;width:100%;min-height:58px;padding:11px 14px 10px;background:none;box-shadow:none;text-align:left;font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,Roboto,sans-serif;letter-spacing:0;color:var(--t)}.stb .nm{flex:1 1 0}.stb .nm>b{display:block;font:700 18.5px/1.2 var(--sc);letter-spacing:.01em}.stb .nm>.sub{display:block;margin-top:2px;font-size:13px}.rk{flex:none;width:26px;font-weight:700;font-size:21px;color:#A8927A;text-align:center}.amt2{flex:none;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.st.pv{border-top:2px solid #FFCB45}.st.pv .rk{color:var(--amb)}
+.cc{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #2C1E15}.cc span{padding:7px 2px 6px;text-align:center;font:700 14.5px/1.2 var(--sc);color:var(--t2);white-space:nowrap}.cc span+span{border-left:1px solid #2C1E15}.cc .x{opacity:.55;text-decoration:line-through}
+.dt{padding:2px 14px 12px;border-top:1px solid #2C1E15;background:rgba(8,5,3,.45)}.dt .spark{height:54px}.t2{border-spacing:0;font-size:16px;table-layout:auto}.t2 th{font-size:13.5px;text-align:right;padding:4px 0;font-weight:700}.t2 td{text-align:right;padding:6px 0;border-top:1px solid #2C1E15;border-radius:0}.t2 th:first-child,.t2 td:first-child{text-align:left}
+.kp .sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:350px){.big{font-size:24px}.bal .amt{font-size:34px}.top h1{font-size:20px!important}.seg button,.g3 button{font-size:15px}.g4 b{font-size:17px}.tug>*{font-size:17px}.amt2{font-size:19px}}
+@media(min-width:1000px){.kp{grid-template-columns:repeat(4,1fr)}.sts{align-items:start}nav button.on{background:#2A160A}nav button.on::before{left:-8px;right:auto;top:12px;bottom:12px;width:3px;height:auto}.say div{font-size:27px}.g3.g4{grid-template-columns:repeat(8,1fr)}#v>button,body[data-tab=coins] .btn{max-width:420px}}
+@media(min-width:1000px) and (max-width:1240px){.tug>*{font-size:18px}.bal .amt{font-size:36px}.g4 b{font-size:17px}}
