@@ -15,5 +15,8 @@ export default [
 ["left=q.closeAt?q.closeAt-now():0,d=q.spot!=null&&q.target!=null?q.spot-q.target:null","left=q.closeAt?q.closeAt-now():0,d=kd(q)"],
 ["d=q.spot!=null&&q.target!=null?Math.abs(q.spot-q.target):null,u=r&&r.u","d=kd(q)==null?null:Math.abs(kd(q)),u=r&&r.u"],
 ["px=(c,v)=>v==null?\"—\":\"$\"+Number(v).toFixed(c===\"DOGE\"?5:c===\"XRP\"||c===\"NEAR\"||c===\"HYPE\"?4:c===\"SOL\"?3:2),mm=","px=(c,v)=>{if(v==null)return\"—\";const s=Number(v).toFixed(c===\"DOGE\"?5:c===\"XRP\"||c===\"NEAR\"||c===\"HYPE\"?4:c===\"SOL\"?3:2);return\"$\"+(v>=1000?s.replace(/^\\d+/,x=>x.replace(/\\B(?=(\\d{3})+$)/g,\",\")):s)},mm="],
-["<meta name=\"theme-color\" content=\"#060A12\">","<meta name=\"theme-color\" content=\"#0a141c\">"]
+["<meta name=\"theme-color\" content=\"#060A12\">","<meta name=\"theme-color\" content=\"#0a141c\">"],
+["rgb(${[20+22*t|0,38+80*t|0,66+178*t|0]})","rgb(${[18+4*t|0,42+82*t|0,56+42*t|0]})"],
+["<div class=\"row\" style=\"padding:7px 0\"><span>${n}</span><span class=\"sub\">${x.n} calls</span>","<div class=\"row rc4\" style=\"padding:7px 0\"><span>${n}</span><span class=\"sub\">${x.n} calls</span>"],
+[":\"\"}>${s} <b>${ct(v)}</b>",":\"\"}${v!==undefined&&!v?' class=\"ns\"':\"\"}>${s} <b>${ct(v)}</b>"]
 ];

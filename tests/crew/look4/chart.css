@@ -13,7 +13,10 @@ html body #lg{position:static!important;margin:4px 14px 0!important}
 html body #hero .hero-ctl .seg{border:0!important;background:none!important;padding:0 0 5px!important;gap:6px!important}html body #hero .hero-ctl .seg button{border-radius:11px!important;background:#172a37!important;color:#c9dae4!important;box-shadow:inset 0 1px 0 #2a4a5b,0 4px 0 #060d13!important;letter-spacing:-.03em!important}html body #hero#hero .hero-ctl .seg button.on{background:#fff!important;color:#0a141c!important;box-shadow:0 4px 0 #8fa9b7!important}
 #ovChip{border:0!important;border-radius:12px!important;background:#18303f!important;box-shadow:inset 0 1px 0 #34596d!important}
 @media(hover:hover) and (pointer:fine){#rail .tile:not(.on):hover{background:#1d3645!important}}
+@media(max-width:350px){html body #rail .tile .t-p{font-size:9.5px!important}}
 @media(max-width:374px){#rchip{position:static!important;margin:8px 0 2px 14px}#px{font-size:27px!important}}
 @media(max-width:640px){html body #lg{display:none!important}}
 @media(min-width:640px){#rchip{top:7px!important;right:178px}#above{font-size:14px!important;letter-spacing:0}}
 @media(min-width:1000px){#px{font-size:36px!important}}
+/* fixed row heights: a price, a font that arrives late or a longer line can't push the chart up or down */
+#hero .hero-h{height:18px;line-height:18px}#px{line-height:32px!important;height:32px}#above{line-height:19px!important;min-height:19px}html body #lg{line-height:16px!important;height:16px;overflow:hidden;white-space:nowrap}#rchip{line-height:14px!important;white-space:nowrap}#cdn{line-height:18px!important}html body #hero .hero-ctl .seg button{line-height:18px!important}
