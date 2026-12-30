@@ -1,0 +1,6 @@
+// late2.mjs <db.json> <out.jsonl>   price really paid on her side 5/10/20/30/60 s after each call; keeps what it already has
+import fs from "fs";const [,,IN,OUT]=process.argv,z=ms=>new Promise(r=>setTimeout(r,ms)),B="https://api.elections.kalshi.com/trade-api/v2/markets/trades",S=[5,10,20,30,60];
+const d=JSON.parse(fs.readFileSync(IN,"utf8")),T=((d.db||d).trades||[]).filter(t=>t.rp&&t.won!=null),have=new Set(fs.existsSync(OUT)?fs.readFileSync(OUT,"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l).ts):[]),Q=T.filter(t=>!have.has(t.ts));let i=0,bad=0;
+const get=async(t,s)=>{const a=Math.floor(t.ts+s);for(let q=0;q<5;q++){try{const r=await fetch(`${B}?ticker=${t.ticker}&min_ts=${a-1}&max_ts=${a+2}&limit=300`,{signal:AbortSignal.timeout(8000)});if(r.ok){const up=t.side==="UP",W=((await r.json()).trades||[]).filter(x=>((x.taker_side||x.taker_outcome_side)==="yes")===up).map(x=>{const p=Math.round(+x.yes_price_dollars*100);return up?p:100-p}).sort((x,y)=>x-y);return W.length?W[W.length>>1]:null}}catch(e){}await z(500*(q+1))}throw 0};
+const work=async()=>{while(i<Q.length){const t=Q[i++];try{const px={};for(const s of S)px[s]=await get(t,s);fs.appendFileSync(OUT,JSON.stringify({ts:t.ts,px})+"\n")}catch(e){bad++}}};
+await Promise.all([1,2,3,4].map(work));console.log(OUT,"calls",T.length,"new",Q.length,"failed",bad);
