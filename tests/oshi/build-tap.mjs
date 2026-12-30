@@ -7,6 +7,8 @@ const old = (s.match(/^const BUILD = "([\d.]+)";/m) || [])[1]; if (!old || !V) t
 // 1. the helper keeps the phone's key when it cleans up
 rep('k.filter(x=>x!==C)', 'k.filter(x=>x!==C&&x!=="oshi-tok")');
 // 2. every tap leaves an answer in the app; an old key asks for the PIN again; the buy is never cut off because the app was slow to open
+// the push line moves in with the tap: it also leaves the button for an app that's already open
+{ const a = s.indexOf('self.addEventListener("push",function(e){var d={};'), b = s.indexOf("\n", a); if (a < 0) throw new Error("push"); s = s.slice(0, a) + s.slice(b + 1); }
 { const i = s.indexOf('self.addEventListener("notificationclick"'), j = s.indexOf("\n", i); if (i < 0 || !s.slice(i, j).endsWith("`;") && !s.slice(i, j).includes("`;")) throw new Error("helper"); const tail = s.slice(s.indexOf("`;", i), j); s = s.slice(0, i) + rd("tapsw.js").split("\n").filter((l) => !/^\/\//.test(l)).join("\n") + tail + s.slice(j); }
 // 3. an old phone key is not a wrong PIN: it no longer counts toward the 15-minute lock
 rep('if (!tokOk && String(b.pin || "").trim() !== rPin(env)) {', 'if (!tokOk && b.token && !b.pin && (b.cmd === "tail" || b.cmd === "cashout" || b.cmd === "taptest")) return json({ error: "Wrong PIN.", key: 1 });   // ' + V + ': an old phone key, not a guess\n  if (!tokOk && String(b.pin || "").trim() !== rPin(env)) {');
@@ -39,8 +41,14 @@ rep('exp: now + 30 * 86400000 }]).slice(-6); await env.OSHI.put("realtok", JSON.
 rep('"TTL": "2419200" }', '"TTL": obj && obj.qa ? "900" : "2419200", "Urgency": "high" }');
 // 5. the page: the answer card, and saving Settings with your PIN also renews an old key
 rep('LOOK64 + "</body></html>"', 'LOOK64 + TAP671 + "</body></html>"');
+// no more boxes that freeze the app while an alert is waiting for your tap
+const say = [["alert(d.sent>0?('Test sent to '+d.sent+' device(s). Check your notifications.'):(d.why||'Nothing sent.'));", "oSay(d.sent>0?'📨 Test sent':'⚠️ Nothing sent',d.sent>0?'It should pop up in a second.':(d.why||''),d.sent>0);"],
+  ["alert(r.ok?'Phone alerts are ON. Tap Send test to check it.':'Could not save. Try again.');", "oSay(r.ok?'✅ Phone alerts are ON':'⚠️ Could not save',r.ok?'Tap Send test to check it.':'Try again.',r.ok);"],
+  ["alert('Notifications not allowed. Turn them on in iPhone Settings, Oshi, Notifications.');", "oSay('⚠️ Alerts are not allowed','Turn them on in iPhone Settings, Oshi, Notifications.');"],
+  ["alert('Test failed: '+(e&&e.message||e));", "oSay('⚠️ Test failed',String(e&&e.message||e));"], ["alert('Could not turn on alerts: '+(e&&e.message||e));", "oSay('⚠️ Could not turn on alerts',String(e&&e.message||e));"]];
+for (const [x] of say) if (s.split(JSON.stringify(x).slice(1, -1)).length < 2) throw new Error("say: " + x.slice(0, 60));
 const i = s.indexOf("const SWAP64 = ["); if (i < 0) throw new Error("swap"); const q = '&&!localStorage.getItem("oshi.tailtok")){fetch("/api/real"', q2 = '&&(!localStorage.getItem("oshi.tailtok")||(await fetch("/api/real").then(r=>r.json()).catch(()=>({}))).hidden)){fetch("/api/real"';
-s = s.slice(0, i) + "const TAP671 = " + JSON.stringify("<script>" + rd("tapfix.js").replace(/<\//g, "<\\/") + "</script>") + ";   // " + V + ": what your alert tap did, shown in the app\nconst SWAP64 = [" + JSON.stringify([q, q2]) + "," + s.slice(i + "const SWAP64 = [".length);
+s = s.slice(0, i) + "const TAP671 = " + JSON.stringify("<script>" + rd("tapfix.js").replace(/<\//g, "<\\/") + "</script>") + ";   // " + V + ": what your alert tap did, shown in the app\nconst SWAP64 = [" + [[q, q2], ...say].map((x) => JSON.stringify(x)).join(",") + "," + s.slice(i + "const SWAP64 = [".length);
 // a real module check: plain "node --check x.js" lets broken module code through
 { const t = new URL("./_chk" + process.pid + ".mjs", import.meta.url); fs.writeFileSync(t, s); try { execFileSync(process.execPath, ["--check", t.pathname], { stdio: "pipe" }); } catch (e) { fs.unlinkSync(t); throw new Error("syntax: " + String(e.stderr).slice(0, 400)); } fs.unlinkSync(t); }
 fs.writeFileSync(OUT, s); console.log("wrote", OUT, s.length);
