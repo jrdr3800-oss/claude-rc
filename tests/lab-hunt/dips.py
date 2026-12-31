@@ -1,6 +1,6 @@
 # dips.py <scratch> <seconds> <old|live>  the app's Dips rule on hourly Kalshi markets from BEFORE the rule was made (made on Dec 19-25 data). 'live' = the hours the app was running, to check the replay against the app's own score. One buy per coin per hour, pays 1c over that minute's price (the app pays the price 3 seconds later), fees in; 'late' = pays the next minute's price instead.
 import json,time,urllib.request,sys,os,math,collections,threading,numpy as np,concurrent.futures as F
-MODE=sys.argv[3];P=sys.argv[1]+f"/dips3_{MODE}.jsonl";LIM=float(sys.argv[2]);T0=time.time();KA="https://api.elections.kalshi.com/trade-api/v2";f=lambda x:None if x in(None,"") else round(float(x)*100);lk=threading.Lock()
+MODE=sys.argv[3];P=sys.argv[1]+f"/dips3_{MODE.split(":")[0]}.jsonl";LIM=float(sys.argv[2]);T0=time.time();KA="https://api.elections.kalshi.com/trade-api/v2";f=lambda x:None if x in(None,"") else round(float(x)*100);lk=threading.Lock()
 def get(u):
     for k in range(9):
         if time.time()-T0>LIM:return None
@@ -12,7 +12,7 @@ def get(u):
     return None
 have=set()
 if os.path.exists(P):have={(r["c"],r["h"]) for r in map(json.loads,open(P))}
-end=1797714000 if MODE=="old" else 1798434000   # Dec 19 21:00, where the data the rule came from starts
+W=MODE.split(":") if ":" in MODE else None;end=int(W[2]) if W else 1797714000 if MODE=="old" else 1798434000   # Dec 19 21:00, where the data the rule came from starts. MODE "name:first hour:last hour" replays any other days
 def one(a):
     c,h=a;e=f"KX{c}D-"+time.strftime("%y%b%d%H",time.gmtime(h-18000)).upper();j=get(f"/series/KX{c}D/events/{e}/candlesticks?start_ts={h-3600}&end_ts={h}&period_interval=1")
     if j is None:return
@@ -42,7 +42,7 @@ def one(a):
         if r in("yes","no"):w=dict(m=m,k=tk,sd=sd,a=a,p=p,w=(sd=="UP")==(r=="yes"));break
         if r is None:return
     with lk:open(P,"a").write(json.dumps(dict(c=c,h=h,ok=bool(j.get("market_tickers")),t=w))+"\n")
-J=[(c,end-3600*i) for i in range(0,24*12 if MODE=="old" else 76) for c in("BTC","ETH","SOL","XRP") if (c,end-3600*i) not in have]
+J=[(c,end-3600*i) for i in range(0,(int(W[2])-int(W[1]))//3600+1 if W else 24*12 if MODE=="old" else 76) for c in("BTC","ETH","SOL","XRP") if (c,end-3600*i) not in have]
 with F.ThreadPoolExecutor(4) as x:list(x.map(one,J))
 R=[json.loads(x) for x in open(P)];G=[r for r in R if r["ok"]];T=[r for r in G if r["t"]];fee=lambda p:7*p/100*(1-p/100)
 def st(n,L,late=0):
