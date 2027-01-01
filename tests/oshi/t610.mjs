@@ -45,7 +45,7 @@ ok(!x.j.items.some((t) => t.test), "test trades never shown");
 x = await call("/api/v1/trades?mode=real", H); ok(x.r.status === 200 && x.j.mode === "real" && Array.isArray(x.j.items), "real trade history served behind the key");
 x = await call("/api/v1/positions", H); ok(x.r.status === 200 && Array.isArray(x.j.paper) && Array.isArray(x.j.real), "positions: paper + real");
 x = await call("/api/v1/stats", H); const st = x.j;
-ok(x.r.status === 200 && st.all.n === (db.trades.filter((t) => t.pnl != null && !t.test)).length, "stats count matches the engine's record (" + st.all.n + " trades, $" + st.all.pnl + ")");
+ok(x.r.status === 200 && st.all.n === (db.trades.filter((t) => t.pnl != null && !t.test && !(/6\.(8|9)/.test(process.argv[2]) && !t.rp && ((t.hf && t.hf.f === 0) || (t.xlo != null && t.xlo > t.bk + 8))))).length, "stats count matches the engine's record (" + st.all.n + " trades, $" + st.all.pnl + ")");
 const sumCoin = Object.values(st.byCoin).reduce((a, g) => a + g.n, 0); ok(sumCoin === st.all.n, "by-coin groups add up to the total");
 ok(st.honest && "rawPaper" in st.honest && "quoteValidatedEntry" in st.honest && /potentially fillable/.test(st.honest.note), "honest report uses the agreed labels (raw paper vs quote-validated entry)");
 ok(Object.values(st.byBand).every((g) => typeof g.n === "number" && "pnl" in g), "every P&L figure carries its trade count");

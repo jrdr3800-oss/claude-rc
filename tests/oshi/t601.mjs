@@ -63,13 +63,13 @@ console.log("fix 5: waiting order blocks only its coin");
   ok(x.rr && x.rr.bought, "ETH buys while a BTC order is still being confirmed");
   x = await buyWith({ ok: true, j: { order: { order_id: "1", fill_count_fp: "1", average_fill_price: "0.55", average_fee_paid: "0.02" } } }, "BTC", [Object.assign({}, wait[0], { tk: "KXBTC15M-26DEC211400-00" })]);
   ok(x.rr && x.rr.skipped && /BTC order is still being confirmed/.test(x.rr.skipped), "BTC is still blocked by its own waiting order");
-  x = await buyWith({ ok: false, net: true, st: 0, j: null }, "SOL");
-  ok(!x.R.pend && x.R.pendQ.length === 1 && x.R.pendQ[0].coin === "SOL", "a timed-out order moves to the waiting list");
+  x = await buyWith({ ok: false, net: true, st: 0, j: null }, "XRP");
+  ok(!x.R.pend && x.R.pendQ.length === 1 && x.R.pendQ[0].coin === "XRP", "a timed-out order moves to the waiting list");
 }
 
 // ---------- fix 1b: two runs can't both buy the same call ----------
 console.log("fix 1b: per-call claim");
-{ const env = { OSHI: kv() }; const o = { coin: "XRP", ticker: "KXXRP15M-26DEC211415-15" };
+{ const env = { OSHI: kv() }; const o = { coin: "XRP", ticker: "KXXRP15M-26DEC211430-30" };
   T.set("RUN_ID", "A"); const a = await T.rClaim(env, o, 1);
   T.set("RUN_ID", "A"); const a2 = await T.rClaim(env, o, 1);
   ok(a === true && a2 === false, "same isolate: the second claim on the same call is refused");
