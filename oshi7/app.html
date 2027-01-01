@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0810"><meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Oshi">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png?v=2"><link rel="icon" type="image/png" href="/icon-192.png?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://api.exchange.coinbase.com" crossorigin><link rel="preconnect" href="https://gateway.polymarket.us" crossorigin>
+<title>Oshi</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&display=swap" rel="stylesheet">
+<style>/*CSS*/</style>
+</head><body data-tab="home">
+<div id="app">
+<header><svg class="cr" viewBox="0 0 30 26" aria-hidden="true"><path d="M3 7.5 9.2 13 15 3l5.8 10L27 7.5 24.6 19H5.4Z" fill="#9a52ff"/><path d="M5.4 21.5h19.2V24H5.4Z" fill="#c9a5ff"/></svg><h1 id="ti">Oshi</h1><button class="pill" id="mode">Paper</button><button class="ico" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/></svg></button></header>
+<div id="rb" hidden><div class="rt"><span id="re">Round</span><b id="ck">--:--</b></div><div class="pb"><i id="pg"></i></div><div class="coins" id="coins"></div></div>
+
+<main class="scr" id="s-home">
+<section class="hero"><div class="top"><h2 class="lab" style="padding:0">Paper profit</h2><div class="seg" id="rng"><button data-v="1">Today</button><button data-v="7">7 days</button><button data-v="0">All</button></div></div><div class="n" id="hn">…</div><p class="s" id="hs">Loading her record</p><div id="hc"></div></section>
+<section class="two"><button class="app2 k" data-go="kalshi"><span>Kalshi</span><b id="hk">…</b><span class="sm" id="hk2">&nbsp;</span></button><button class="app2 p" data-go="poly"><span>Polymarket</span><b id="hp">…</b><span class="sm" id="hp2">&nbsp;</span></button></section>
+<section id="hopen" style="display:flex;flex-direction:column;gap:8px"></section>
+<section style="display:flex;flex-direction:column;gap:8px"><h2 class="lab">What she says right now</h2><div class="say4" id="h4"></div></section>
+<section class="card"><div style="display:flex;justify-content:space-between;gap:10px;font-weight:700"><span>Proof before real money</span><span id="hpn">…</span></div><div class="bar"><i id="hpb" style="width:0"></i></div><p class="sm" id="hpt"></p></section>
+</main>
+
+<main class="scr" id="s-kalshi"><div class="kl">
+<section class="pr"><div class="l"><b id="px">…</b><span id="gap" class="mut">&nbsp;</span></div><div class="r"><span id="stl">Pays out on</span><b id="stv">…</b><span id="stg">&nbsp;</span></div></section>
+<section id="cw"><div class="tb" id="tfs"><button data-v="5">5s</button><button data-v="15">15s</button><button data-v="60">1m</button><button data-v="300">5m</button><button data-v="900">15m</button><button data-v="3600">1h</button><span class="sp"></span><button class="ico" id="fit" aria-label="Fit the chart to the screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4h4"/></svg></button><button class="ico" id="full" aria-label="Full screen chart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button></div><div class="ohlc" id="ohlc"></div><div id="tv"><div id="tvm">Loading the candles…</div></div><div id="zm"><button id="zo" aria-label="Zoom out">−</button><button id="zi" aria-label="Zoom in">+</button><button id="zf">Close</button></div></section></div>
+<div class="kr"><section class="card say" id="say"></section><section id="act"></section>
+<section class="card list" id="lines"></section>
+<section style="display:flex;flex-direction:column;gap:9px"><div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px"><h2>Who's waiting to trade UP</h2><span class="sm">contracts</span></div><div class="lad k" id="kl"></div></section>
+<section style="display:flex;flex-direction:column;gap:6px"><h2 class="lab">Her last calls on this coin</h2><div class="card list" id="kt"></div></section></div>
+</main>
+
+<main class="scr" id="s-poly"><div class="cl">
+<section class="two"><div class="pc"><div class="t">UP costs</div><div class="n" id="pu">…</div><div class="sm" id="pu2">&nbsp;</div></div><div class="pc"><div class="t">DOWN costs</div><div class="n" id="pd">…</div><div class="sm" id="pd2">&nbsp;</div></div></section>
+<section class="o3" style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px"><h2>UP's price this round</h2><span class="sm" id="pcr"></span></div><div id="pch"></div></section>
+<section class="o5 card"><h2 style="font-size:19px;font-weight:800" id="pst">…</h2><div class="stg" id="psg"></div></section>
+<section class="o7" style="display:flex;flex-direction:column;gap:6px"><h2 class="lab">Passed on</h2><div class="card list" id="pn"></div></section>
+</div><div class="cr2">
+<section class="o2 card say" id="psay"></section>
+<section class="o4" style="display:flex;flex-direction:column;gap:9px"><div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px"><h2>Who's waiting to trade UP</h2><span class="sm" id="pba">contracts</span></div><div class="lad" id="pl"></div><div class="seg p" id="amt"><button data-v="5">$5</button><button data-v="20">$20</button><button data-v="100">$100</button><button data-v="500">$500</button></div><p style="padding:0 4px;color:var(--ink2)" id="pf"></p></section>
+<section class="o6" style="display:flex;flex-direction:column;gap:6px"><h2 class="lab">Paper trades here</h2><div class="card list" id="pt"></div></section>
+</div></main>
+
+<main class="scr" id="s-scan"><div class="cl">
+<section style="display:flex;flex-direction:column;gap:6px;padding:0 4px"><span class="chip" id="sl">…</span><h2 class="big" id="sh1">…</h2><p style="color:var(--ink2)" id="sh2"></p></section>
+<section style="display:flex;flex-direction:column;gap:4px"><div id="sb"></div><dl class="sum" id="ss"></dl></section>
+<section class="card list" id="sck"></section>
+</div><div class="cr2">
+<section style="display:flex;flex-direction:column;gap:6px"><h2 class="lab">All four coins</h2><div class="card list" id="s4"></div></section>
+<section class="card" id="scn"></section>
+</div></main>
+
+<main class="scr" id="s-stats">
+<div class="seg wide" id="plat"><button data-v="k">Kalshi</button><button data-v="p">Polymarket</button></div>
+<div class="seg b wide" id="asg"><button data-v="money">Money</button><button data-v="odds">Odds</button><button data-v="split">Where</button><button data-v="trades">Trades</button></div>
+<div id="ab" class="wide" style="display:flex;flex-direction:column;gap:16px"></div>
+</main>
+
+<nav aria-label="Main" id="nav">
+<button data-go="home"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8.5h-5.5V14h-5v5.5H4Z"/></svg>Home</button>
+<button data-go="kalshi"><svg viewBox="0 0 24 24"><path d="M7 3v3M7 15v4M17 5v4M17 17v4M4.5 6h5v9h-5ZM14.5 9h5v8h-5Z"/></svg>Kalshi</button>
+<button data-go="poly"><svg viewBox="0 0 24 24"><path d="M12 3.5 19.5 8v8L12 20.5 4.5 16V8ZM4.5 8l7.5 4.3L19.5 8M12 12.3v8.2"/></svg>Polymarket</button>
+<button data-go="scan"><svg viewBox="0 0 24 24"><path d="M4 8.5h13M13.5 5 17 8.5 13.5 12M20 15.5H7M10.5 12 7 15.5l3.5 3.5"/></svg>Scanner</button>
+<button data-go="stats"><svg viewBox="0 0 24 24"><path d="M4 20h16M6.5 16.5v-4M12 16.5V5M17.5 16.5V9"/></svg>Analytics</button>
+</nav></div>
+<div id="off" hidden>No internet. Prices on screen are old.</div>
+<div id="sh"><button class="x" aria-label="Close"></button><section role="dialog" aria-modal="true"></section></div>
+<div id="set" role="dialog" aria-modal="true" aria-label="Settings"><div class="in"></div></div>
+<div id="ts" role="status"></div>
+<script src="/lib/lwc.js" defer></script>
+<script>/*JS*/</script>
+<!--TAP--></body></html>
