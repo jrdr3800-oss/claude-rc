@@ -20,6 +20,6 @@ const js = `// OSHI CHARTS ${VERSION}. Paste this whole file into a NEW Cloudfla
 // Chart engine: TradingView Lightweight Charts(TM), Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/ Apache License 2.0
 const VERSION = ${JSON.stringify(VERSION)}, PAGE = ${JSON.stringify(page)}, bin = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 const ASSETS = { ${JSON.stringify(A.lw)}: [${JSON.stringify(lw)}, "text/javascript; charset=utf-8", 1], ${JSON.stringify(A.app)}: [${JSON.stringify(app)}, "text/javascript; charset=utf-8", 1], ${JSON.stringify(A.css)}: [${JSON.stringify(css)}, "text/css; charset=utf-8", 1], "/sw.js": [${JSON.stringify(sw)}, "text/javascript; charset=utf-8", 0], "/manifest.webmanifest": [${JSON.stringify(man)}, "application/manifest+json", 0], "/icon-180.png": [bin(${JSON.stringify(icon(180))}), "image/png", 0], "/icon-512.png": [bin(${JSON.stringify(icon(512))}), "image/png", 0] };
-${(await min(shared + "\nexport { TA, IND, Script, level, hitPrice, hitInd };", { format: "esm", minifyIdentifiers: false })).replace(/export\s*\{[^}]*\};?\s*$/, "")}
+${(await min(shared + "\nexport { TA, IND, Script, level, hitPrice, hitInd };", { format: "esm", minify: false, minifyWhitespace: true, minifySyntax: true })).replace(/export\s*\{[^}]*\};?\s*$/, "")}
 ${strip(S("worker.js"))}`;
 fs.writeFileSync(out, js); console.log("built", path.basename(out), (js.length / 1024).toFixed(0) + " KB", "app", (app.length / 1024).toFixed(0) + " KB", "css", (css.length / 1024).toFixed(0) + " KB");
