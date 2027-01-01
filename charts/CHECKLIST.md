@@ -4,7 +4,8 @@ Run from `charts/tests`. Needs the built file served with `node serve.mjs <file>
 
 | Feature | Test |
 |---|---|
-| 1, 10, 50, 100, 500, 1,000 tick candles and any number typed. Every trade counted, 100 in each 100T candle | `app.mjs tf` |
+| 1, 10, 50, 100, 500, 1,000 tick candles and any number typed. Every trade has a number, and a skipped one is fetched and put in order, even after the line drops | `app.mjs tf` |
+| Volume footprint adds up to every trade in the candle | `app.mjs tf` |
 | 1 s to 45 s candles, any number of minutes, hours, D, W, M, range bars | `app.mjs tf` |
 | Older candles load with no holes. A live-built candle equals Coinbase's own | `app.mjs tf`, `app.mjs net` |
 | 18 chart types plus range, TPO and daily volume profile | `app.mjs types` |
