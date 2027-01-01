@@ -33,7 +33,7 @@ async function pm7Get(path, dead) {
 }
 function pm7Bad(m) { PM7S.fails = (PM7S.fails || 0) + 1; if (PM7S.fails >= 5) PM7S.err = m; }
 async function pm7Load(env) {
-  PM7N = 0; PM7K = 0; PM7W = []; PM7RUN = false;
+  PM7N = 0; PM7K = 0; PM7W = []; PM7RUN = false; PM7P = null;   // a request that was still waiting when the last minute ended never finishes on Cloudflare, so start clean
   try { const [z, c] = await Promise.all([env.OSHI.get("pm7", "json"), env.OSHI.get("pm7cfg", "json")]); PM7ON = !(c && c.on === false);
     if (!(PM7S && PM7KV === env.OSHI && (PM7S.rev || 0) >= ((z && z.rev) || 0))) PM7S = Object.assign(pm7Blank(), z || {}); PM7KV = env.OSHI;
     pm7Ids.clear(); for (const t of PM7S.open.concat(PM7S.trades.slice(-300))) pm7Ids.add(t.id); PM7RUN = true; if ((Date.now() / 1000) % 900 < 65) await pm7Back(env); } catch (e) { PM7RUN = false; }
@@ -41,7 +41,7 @@ async function pm7Load(env) {
 // each paper buy is also saved on its own. Once a round, one that is missing from the record (a server read an old copy) is put back, so no trade is ever lost
 async function pm7Back(env) { try { const l = await env.OSHI.list({ prefix: "pm7o:" }); for (const k of (l && l.keys) || []) { const id = k.name.slice(5); if (pm7Ids.has(id)) continue; const t = await env.OSHI.get(k.name, "json"); if (t && t.id === id && t.n > 0 && t.w > 0 && !pm7Ids.has(id)) { pm7Ids.add(id); PM7S.open.push(t); } } } catch (e) {} }
 // called right after each of her looks. Never waited for
-function pm7Kick(env, d, next) { if (!PM7RUN || PM7P) return; const k = PM7K++; PM7P = pm7Step(env, d, k, Math.max(next - 120, Date.now() + 700)).catch(() => {}).then(() => { PM7P = null; }); }
+function pm7Kick(env, d, next) { if (!PM7RUN || PM7P) return; const k = PM7K++, me = PM7P = pm7Step(env, d, k, Math.max(next - 120, Date.now() + 700)).catch(() => {}).then(() => { if (PM7P === me) PM7P = null; }); }
 async function pm7Step(env, d, k, dead) {
   const P = PM7S, now = Date.now() / 1000, w = Math.floor(now / 900) * 900, left = w + 900 - now;
   for (const c of PM7C) { const L = d.last && d.last[c]; if (L) P.her[c] = { t: L.t, why: L.why, left: L.left, side: L.side, ps: L.ps, ask: L.ask, tk: L.tk, tier: L.tier }; }
