@@ -20,6 +20,17 @@
 
 Decision: nothing changes on the live bot.
 
-Rule fixed now, to be judged on new calls only (after 2027-01-01 20:00 UTC, 200 live-price calls): **her cash-out counts only at 80c or better, otherwise hold to the end**, against her way now. Her record already saves what is needed (`sell`, `heldWon`), so no code changes.
+The rule **her cash-out counts only at 80c or better, otherwise hold to the end** was already written down on 2026-12-30 at 18:00 UTC (`../second_coin.md`), so that is its clock, not today. At 2027-01-02 02:00 UTC it stands at 145 of 200 new calls, all at live prices: her way -2.6c per $1, this rule +6.8c, difference +9.4c (0 to +19). Decide at 200: the range of the difference has to be above zero. Her record already saves what is needed (`sell`, `heldWon`), so no code changes.
+
+## Weak spots, measured 2027-01-02 02:00 UTC (`weak.py`, `post.py`, 665 honest calls)
+
+* Break-even needs 78.5% green at her win and loss size (+27c / -100c per $1). Without SOL she gets 79%, so +0.3c (-4 to +5). Fees take 4.5c of every $1.
+* Without SOL she says 71%, 60% were right, the price already said 59%.
+* Cash-outs at 75c on average; 76% of those would have won if held. So they neither save nor cost anything, except the fee.
+* Paying 1, 3 or 5c more than her price: -1.4, -4.5, -7.5c per $1.
+* Posting an offer and waiting (no fee on these markets when someone takes your offer) does not work: 12 settings, all -12 to -16c. About half fill, mostly the ones that go on to lose, and the missed ones made +24c.
+* With or against the last hour's or 4 hours' move, UP or DOWN, and two calls in one round (a call loses 22% of the time, 24% if its partner lost): no clear difference.
+* SOL -14.2c (-25 to -3). Green on 5 of 12 days.
+* Score 80 and up: 75 calls, 91% green, +10.7c (+1 to +20), both halves green. One of about 30 groups looked at, so it can be luck. Rule fixed now for new calls only, from 1798855200: score 80 or more, her normal cash-out, judge at 100 calls.
 
 Run: fetch /api/db and /api/hist of both bots as `<bot>-db.json` and `<bot>-hist.json`, then `candles.mjs`, then the .py files.
